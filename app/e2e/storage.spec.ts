@@ -1,8 +1,7 @@
 import { expect, test } from './kaiju'
 
-test.beforeEach(async ({ kaiju, page }) => {
-  await expect(kaiju.item('Documents')).toBeVisible()
-  await page.getByRole('button', { name: 'What takes space' }).click()
+test.beforeEach(async ({ kaiju }) => {
+  await kaiju.place('What takes space').click()
 })
 
 test('ranks hidden folders and says how important they are', async ({ page }) => {
@@ -36,4 +35,14 @@ test('only safe items can be cleared, after a question', async ({ page, kaiju })
 test('leaving the space view goes back to files', async ({ kaiju }) => {
   await kaiju.open('Documents')
   await expect(kaiju.item('Trips')).toBeVisible()
+})
+
+test('installed apps show their hidden data', async ({ kaiju, page }) => {
+  await kaiju.place('Apps').click()
+  const rows = page.locator('.apps ol li')
+  await expect(rows.nth(0)).toContainText('Movie Maker')
+  await expect(rows.nth(0)).toContainText('5.4 GB')
+  await expect(rows.nth(0)).toContainText('3 GB hidden')
+  await page.getByRole('button', { name: 'Remove apps' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-opened', 'manage apps')
 })
