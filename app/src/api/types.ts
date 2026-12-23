@@ -68,7 +68,51 @@ export interface Measured extends SpaceItem {
 
 export type OnClash = 'ask' | 'keepBoth' | 'replace'
 
+export interface About {
+  size: number
+  created: number | null
+  modified: number | null
+  pixels: [width: number, height: number] | null
+  items: number | null
+  locked: boolean
+}
+
+export interface Project {
+  path: string
+  name: string
+  language: string | null
+  branch: string | null
+  edited: number | null
+  last_used: number | null
+}
+
+export interface InstalledApp {
+  name: string
+  maker: string
+  path: string | null
+  icon: string | null
+  size: number
+  data: number
+  data_path: string | null
+  guessed: boolean
+}
+
 export interface Api {
+  /** True when the system can give the real icon of an app or a file type. */
+  hasIcons: boolean
+  /** The address of a small photo or a real icon. */
+  picture(kind: 'photo' | 'icon', path: string, size: number, version?: number | null): string
+  about(item: string): Promise<About>
+  text(item: string): Promise<{ text: string; cut: boolean } | null>
+  folderSize(folder: string, job: string): Promise<number>
+  /** The next row whose name starts with `text`, from `start` and then around. */
+  jump(pane: string, start: number, text: string): Promise<number | null>
+  project(folder: string): Promise<Project | null>
+  findProjects(roots: string[], onFound: (project: Project) => void): Promise<void>
+  tools(): Promise<{ editor: string | null }>
+  openIn(tool: 'editor' | 'terminal', folder: string): Promise<void>
+  apps(onFound: (app: InstalledApp) => void): Promise<void>
+  manageApps(): Promise<void>
   places(): Promise<Places>
   firstRows(folder: string, hidden: boolean, order: Order): Promise<Row[] | null>
   openFolder(pane: string, folder: string, hidden: boolean, order: Order): Promise<Folder>

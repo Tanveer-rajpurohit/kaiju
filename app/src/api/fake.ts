@@ -1,5 +1,5 @@
 // A small made-up computer for browser tests. It is left out of the real app.
-import type { Api, Failure, Folder, Importance, Measured, Order, Outcome, Row, SpaceItem } from './types'
+import type { Api, Failure, Folder, Importance, Measured, Order, Outcome, Project, Row, SpaceItem } from './types'
 
 interface Item { size: number | null; modified: number }
 
@@ -37,6 +37,11 @@ for (const name of [
 add(`${HOME}/Library/Caches/browser/data.bin`, 2_100 * MB)
 add(`${HOME}/.models/large.bin`, 5_200 * MB)
 add(`${HOME}/Locked`)
+add(`${HOME}/Code/website/readme.md`, 220)
+add(`${HOME}/Code/website/server.rs`, 180)
+const PROJECTS: Project[] = [
+  { path: `${HOME}/Code/website`, name: 'website', language: 'Rust', branch: 'main', edited: 3, last_used: Date.UTC(2026, 11, 20) },
+]
 add('/System/kernel.bin', 3_000 * MB)
 if (location.search.includes('huge')) {
   for (let n = 0; n < 100_000; n++) items.set(`${HOME}/Desktop/file ${n}.txt`, { size: n, modified: 0 })
@@ -104,7 +109,48 @@ function measure(path: string): Measured {
   }
 }
 
+const PHOTO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#f9b27c"/><stop offset="1" stop-color="#5d74c9"/></linearGradient></defs><rect width="800" height="500" fill="url(#a)"/><circle cx="560" cy="210" r="54" fill="#fff1d6"/><path d="M0 390 180 240 330 370 480 260 800 430V500H0Z" fill="#26304f"/></svg>')}`
+const TEXTS: Record<string, string> = {
+  'notes.txt': 'Buy milk\nCall the bank',
+  'readme.md': '# Trip plan\n\nBring **two** bags.\n\n- Tickets\n- Passport\n\n```\npnpm dev\n```\n\n<img src=x onerror=alert(1)>',
+  'server.rs': 'fn main() {\n    // Start here\n    let port = 8080;\n    println!("on {port}");\n}',
+}
+
 export const fakeApi: Api = {
+  hasIcons: false,
+  picture: () => PHOTO,
+  async about(item) {
+    const found = items.get(item) ?? fail('missing', `${item}: This item does not exist.`)
+    return {
+      size: found.size ?? 0, created: found.modified - 86_400_000, modified: found.modified, locked: false,
+      pixels: item.endsWith('.jpg') ? [800, 500] : null, items: found.size === null ? children(item).length : null,
+    }
+  },
+  async text(item) {
+    const text = TEXTS[nameOf(item)]
+    return text === undefined ? null : { text, cut: false }
+  },
+  folderSize: async (folder) => space(folder).size,
+  async jump(pane, start, text) {
+    const rows = listings.get(pane) ?? []
+    for (let n = 0; n < rows.length; n++) if (rows[(start + n) % rows.length]!.name.toLowerCase().startsWith(text.toLowerCase())) return (start + n) % rows.length
+    return null
+  },
+  project: async (folder) => PROJECTS.find((one) => one.path === folder) ?? null,
+  async findProjects(_roots, onFound) {
+    PROJECTS.forEach(onFound)
+  },
+  tools: async () => ({ editor: 'VS Code' }),
+  async openIn(tool, folder) {
+    document.documentElement.dataset.opened = `${tool} ${folder}`
+  },
+  async apps(onFound) {
+    onFound({ name: 'Notes', maker: 'Small Studio', path: '/System', icon: null, size: 90 * MB, data: 12 * MB, data_path: HOME, guessed: false })
+    onFound({ name: 'Movie Maker', maker: 'Big Studio', path: '/System', icon: null, size: 2_400 * MB, data: 3_100 * MB, data_path: HOME, guessed: false })
+  },
+  async manageApps() {
+    document.documentElement.dataset.opened = 'manage apps'
+  },
   async places() {
     const place = (icon: 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures', path: string) => ({ icon, name: nameOf(path), path })
     return {

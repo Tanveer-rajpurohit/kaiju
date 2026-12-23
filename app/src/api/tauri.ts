@@ -1,4 +1,4 @@
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
 import type { Api } from './types'
 
 function channel<T>(onMessage: (message: T) => void) {
@@ -7,7 +7,21 @@ function channel<T>(onMessage: (message: T) => void) {
   return channel
 }
 
+const pictures = convertFileSrc('', 'kaiju')
+
 export const tauriApi: Api = {
+  hasIcons: navigator.userAgent.includes('Windows'),
+  picture: (kind, path, size, version) => `${pictures}${kind}/${encodeURIComponent(path)}?v=${version ?? 0}&size=${size}`,
+  about: (item) => invoke('about', { item }),
+  text: (item) => invoke('text', { item }),
+  folderSize: (folder, job) => invoke('folder_size', { folder, job }),
+  jump: (pane, start, text) => invoke('jump', { pane, start, text }),
+  project: (folder) => invoke('project', { folder }),
+  findProjects: (roots, onFound) => invoke('find_projects', { roots, found: channel(onFound) }),
+  tools: () => invoke('tools'),
+  openIn: (tool, folder) => invoke('open_in', { tool, folder }),
+  apps: (onFound) => invoke('apps', { found: channel(onFound) }),
+  manageApps: () => invoke('manage_apps'),
   places: () => invoke('places'),
   firstRows: (folder, hidden, order) => invoke('first_rows', { folder, hidden, order }),
   openFolder: (pane, folder, hidden, order) => invoke('open_folder', { pane, folder, hidden, order }),
