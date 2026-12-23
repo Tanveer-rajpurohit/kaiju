@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { groupOf, kindOf } from './fileTypes'
-import { count, date, size, stemLength } from './format'
+import { count, date, folderOf, marked, placeOf, size, stemLength } from './format'
 
 describe('size', () => {
   it.each([
@@ -35,4 +35,22 @@ it('names kinds in plain words', () => {
   expect(kindOf('x', 'folder')).toBe('Folder')
   expect(count(1, 'item')).toBe('1 item')
   expect(count(1200, 'item')).toBe('1,200 items')
+})
+
+it('says where an item is', () => {
+  const home = 'C:\\Users\\me'
+  expect(placeOf('C:\\Users\\me\\work\\docker\\a.yml', home)).toEqual(['Home', 'work', 'docker'])
+  expect(placeOf('C:\\Users\\me\\a.yml', home)).toEqual(['Home'])
+  expect(placeOf('C:\\Users\\melissa\\a.yml', home)).toEqual(['C:', 'Users', 'melissa'])
+  expect(placeOf('/a.yml', '/home/me')).toEqual(['Computer'])
+  expect(folderOf('C:\\a.txt')).toBe('C:\\')
+  expect(folderOf('C:\\work\\a.txt')).toBe('C:\\work')
+  expect(folderOf('/a.txt')).toBe('/')
+})
+
+it('marks the searched words', () => {
+  expect(marked('My Docker file', 'docker my')).toEqual([
+    { text: 'My', hit: true }, { text: ' ', hit: false }, { text: 'Docker', hit: true }, { text: ' file', hit: false },
+  ])
+  expect(marked('a', '')).toEqual([{ text: 'a', hit: false }])
 })

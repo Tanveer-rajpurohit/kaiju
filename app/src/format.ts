@@ -34,3 +34,35 @@ export function stemLength(name: string, isFolder: boolean): number {
   const dot = name.lastIndexOf('.')
   return isFolder || dot <= 0 ? name.length : dot
 }
+
+/** The folders above an item, from the home folder or the drive down. */
+export function placeOf(path: string, home: string): string[] {
+  const split = (text: string) => text.split(/[\\/]+/).filter(Boolean)
+  const parts = split(path).slice(0, -1)
+  const base = split(home)
+  const inHome = base.length > 0 && base.every((part, at) => part === parts[at])
+  return inHome ? ['Home', ...parts.slice(base.length)] : parts.length ? parts : ['Computer']
+}
+
+export const folderOf = (path: string) => {
+  const cut = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
+  // `C:\` and `/` keep their last mark.
+  return cut <= 2 ? path.slice(0, cut + 1) : path.slice(0, cut)
+}
+
+/** Splits a name so the searched words can be marked. */
+export function marked(name: string, words: string): { text: string; hit: boolean }[] {
+  const wanted = words.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const low = name.toLowerCase()
+  // Some letters change length in lower case, and then the places would not match.
+  if (!wanted.length || low.length !== name.length) return [{ text: name, hit: false }]
+  const hits = new Array<boolean>(name.length).fill(false)
+  for (const word of wanted) for (let at = low.indexOf(word); at >= 0; at = low.indexOf(word, at + 1)) hits.fill(true, at, at + word.length)
+  const parts: { text: string; hit: boolean }[] = []
+  for (let at = 0; at < name.length; at++) {
+    const last = parts.at(-1)
+    if (last && last.hit === hits[at]) last.text += name[at]
+    else parts.push({ text: name[at]!, hit: hits[at]! })
+  }
+  return parts
+}
