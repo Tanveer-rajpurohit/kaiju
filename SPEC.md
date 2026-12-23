@@ -9,27 +9,27 @@ code projects, and shows what is eating your disk.
 
 A goal is ticked only when its check passes.
 
-- [ ] **G1. Browse like Finder.** Sidebar, toolbar, back and forward, path bar, status bar, light and dark.
+- [x] **G1. Browse like Finder.** Sidebar, toolbar, back and forward, path bar, status bar, light and dark.
   Check: e2e `browse.spec.ts`.
 - [ ] **G2. Four views.** Icons, list, columns and gallery, with sorting. Each folder remembers its view.
   Check: e2e `views.spec.ts`.
-- [ ] **G3. Huge folders open at once.** 100,000 files, first rows in under 200 ms, only visible rows drawn.
+- [x] **G3. Huge folders open at once.** 100,000 files, first rows in under 200 ms, only visible rows drawn.
   Check: Rust timing test in release mode, plus e2e `huge-folder.spec.ts`.
 - [ ] **G4. Tabs and two panes.** Drag or copy files between them.
   Check: e2e `panes.spec.ts`.
-- [ ] **G5. Safe file actions.** New folder, rename, copy, move, duplicate, delete to the bin, and undo.
+- [x] **G5. Safe file actions.** New folder, rename, copy, move, duplicate, delete to the bin, and undo.
   A name clash always asks. Check: Rust `ops` tests and e2e `file-actions.spec.ts`.
-- [ ] **G6. Never lose a file.** A full disk, a locked file, a cancel or a killed process during a move leaves
+- [x] **G6. Never lose a file.** A full disk, a locked file, a cancel or a killed process during a move leaves
   every file complete in at least one place. Check: Rust `fault` tests compare every byte.
-- [ ] **G7. Awkward files work.** Long paths, accented and emoji names, shortcuts and folder links. A link is never followed
+- [x] **G7. Awkward files work.** Long paths, accented and emoji names, shortcuts and folder links. A link is never followed
   during delete. Check: Rust `awkward` tests on all three systems.
 - [ ] **G8. Quick look.** Space previews images, text, code and Markdown. Check: e2e `quick-look.spec.ts`.
-- [ ] **G9. Search.** File names under the current folder, results appear as they are found, and it can be stopped.
+- [x] **G9. Search.** File names under the current folder, results appear as they are found, and it can be stopped.
   Check: Rust `search` tests and e2e `search.spec.ts`.
 - [ ] **G10. See what takes space.** Folders and installed apps ranked by size, hidden ones included, each marked
   *safe to clear*, *your choice* or *keep*, with a plain reason. Anything unreadable is listed, not hidden.
   Check: Rust `space` tests against a known folder tree and e2e `storage.spec.ts`.
-- [ ] **G11. Safe cleanup.** Only *safe to clear* items can be cleared from that view, after a confirmation, and they
+- [x] **G11. Safe cleanup.** Only *safe to clear* items can be cleared from that view, after a confirmation, and they
   go to the bin. Rust refuses protected paths even if the screen asks. Check: Rust `cleanup` tests.
 - [ ] **G12. Project cards.** Language, Git branch, changed files, last use and size; open in editor or terminal.
   Opening a folder never runs anything from it. Check: Rust `projects` tests, including a repo with a hostile Git config.
