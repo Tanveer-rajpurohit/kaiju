@@ -45,6 +45,10 @@ impl Drop for Com {
 pub fn of(path: &Path, size: u32) -> Option<RgbaImage> {
     let _com = Com::start();
     let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    // Windows finds a shortcut's icon by going to where it points.
+    if matches!(extension.as_str(), "lnk" | "url" | "appref-ms") && leads_away(path) {
+        return None;
+    }
     let own = match extension.as_str() {
         "exe" | "ico" => from_file(&path.to_string_lossy(), 0, size),
         "lnk" | "url" | "appref-ms" => location(path).and_then(|(file, index)| from_file(&file, index, size)),
@@ -52,6 +56,25 @@ pub fn of(path: &Path, size: u32) -> Option<RgbaImage> {
         _ => registered(&format!(".{extension}")).and_then(|(file, index)| from_file(&file, index, size)),
     };
     own.or_else(|| plain(path))
+}
+
+/// Whether a shortcut names another computer, as its target or as the place of its icon. Asking
+/// that computer for anything would send it the user's sign-in, so when in doubt the answer is yes.
+fn leads_away(shortcut: &Path) -> bool {
+    const LARGEST: u64 = 1024 * 1024;
+    let small = shortcut.symlink_metadata().is_ok_and(|about| about.is_file() && about.len() <= LARGEST);
+    let Some(bytes) = small.then(|| std::fs::read(shortcut).ok()).flatten() else { return true };
+    let slash = |byte: u8| byte == b'\\' || byte == b'/';
+    // Two slashes in a row start a network path, unless they follow a colon as in `https://`.
+    let narrow = (1..bytes.len()).any(|at| {
+        slash(bytes[at - 1]) && slash(bytes[at]) && (at < 2 || !matches!(bytes[at - 2], b':' | b'\\' | b'/'))
+    });
+    let wide = (3..bytes.len()).any(|at| {
+        let pair = slash(bytes[at - 3]) && bytes[at - 2] == 0 && slash(bytes[at - 1]) && bytes[at] == 0;
+        pair && (at < 5 || !(bytes[at - 5] == b':' && bytes[at - 4] == 0))
+    });
+    let plain: Vec<u8> = bytes.iter().filter(|byte| **byte != 0).map(u8::to_ascii_lowercase).collect();
+    narrow || wide || plain.windows(5).any(|part| part == b"file:")
 }
 
 /// Where the icon of a shortcut is kept.
@@ -92,7 +115,7 @@ fn registered(extension: &str) -> Option<(String, i32)> {
 
 fn from_file(file: &str, index: i32, size: u32) -> Option<RgbaImage> {
     // Asking another computer for an icon would send it the user's sign-in.
-    if file.starts_with(r"\\") {
+    if file.replace('/', r"\").starts_with(r"\\") {
         return None;
     }
     let mut icon: HICON = null_mut();
@@ -177,4 +200,33 @@ fn read(bitmap: HBITMAP, width: u32, height: u32) -> Option<Vec<u8>> {
         lines
     };
     (lines as u32 == height).then_some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_to_other_computers_are_never_asked_for_an_icon() {
+        let dir = tempfile::tempdir().unwrap();
+        let wide = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        let web = "[InternetShortcut]\r\nURL=https://example.com/\r\n";
+        for (name, bytes, away) in [
+            ("a.url", format!("{web}IconFile=\\\\example.invalid\\x.ico").into_bytes(), true),
+            ("b.url", format!("{web}IconFile=//example.invalid/x.ico").into_bytes(), true),
+            ("c.url", format!("{web}IconFile=/\\example.invalid\\x.ico").into_bytes(), true),
+            ("d.url", b"[InternetShortcut]\r\nURL=FILE://example.invalid/x".to_vec(), true),
+            ("e.lnk", [b"L\0\0\0".to_vec(), wide(r"\\example.invalid\share\x.exe")].concat(), true),
+            (
+                "f.lnk",
+                [b"L\0\0\0".to_vec(), wide(r"C:\Apps\x.exe --app=https://example.com")].concat(),
+                false,
+            ),
+            ("g.url", format!("{web}IconFile=C:\\Apps\\x.ico").into_bytes(), false),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(leads_away(&path), away, "{name}");
+        }
+    }
 }
