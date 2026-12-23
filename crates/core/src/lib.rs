@@ -5,3 +5,4 @@ pub mod listing;
 pub mod natural;
 pub mod ops;
 pub mod pathcode;
+pub mod search;

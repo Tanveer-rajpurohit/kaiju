@@ -40,6 +40,35 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub(crate) fn describe(item: &fs::DirEntry) -> io::Result<Self> {
+        // Describes the link itself. On Windows this costs no extra disk access.
+        let meta = item.metadata()?;
+        let (name, raw_name) = match item.file_name().into_string() {
+            Ok(name) => (name, None),
+            Err(raw) => (raw.to_string_lossy().into_owned(), Some(raw)),
+        };
+        let kind = if is_link(&meta) {
+            match fs::metadata(item.path()) {
+                Ok(target) if target.is_dir() => Kind::FolderLink,
+                Ok(_) => Kind::FileLink,
+                Err(_) => Kind::BrokenLink,
+            }
+        } else if meta.is_dir() {
+            Kind::Folder
+        } else {
+            Kind::File
+        };
+        Ok(Entry {
+            name_key: natural::key(&name),
+            hidden: is_hidden(&name, &meta),
+            size: (kind == Kind::File).then_some(meta.len()),
+            modified: meta.modified().ok(),
+            name,
+            raw_name,
+            kind,
+        })
+    }
+
     /// The real name on disk, even when it cannot be shown exactly.
     pub fn file_name(&self) -> &OsStr {
         self.raw_name.as_deref().unwrap_or(OsStr::new(&self.name))
@@ -67,7 +96,7 @@ pub struct Row {
 }
 
 impl Row {
-    fn new(folder: &Path, entry: &Entry) -> Self {
+    pub(crate) fn new(folder: &Path, entry: &Entry) -> Self {
         Row {
             path: pathcode::encode(&folder.join(entry.file_name())),
             name: entry.name.clone(),
@@ -173,7 +202,7 @@ impl Found {
 fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Found {
     let mut found = Found::default();
     for item in items.take_while(|_| !cancel.load(Relaxed)) {
-        found.add(item.and_then(|item| describe(&item)), show_hidden);
+        found.add(item.and_then(|item| Entry::describe(&item)), show_hidden);
     }
     found
 }
@@ -195,7 +224,7 @@ fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Fou
     let gather = |part: &[fs::DirEntry]| {
         let mut found = Found::default();
         for item in part.iter().take_while(|_| !cancel.load(Relaxed)) {
-            found.add(describe(item), show_hidden);
+            found.add(Entry::describe(item), show_hidden);
         }
         found
     };
@@ -210,35 +239,6 @@ fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Fou
         }
     });
     found
-}
-
-fn describe(item: &fs::DirEntry) -> io::Result<Entry> {
-    // Describes the link itself. On Windows this costs no extra disk access.
-    let meta = item.metadata()?;
-    let (name, raw_name) = match item.file_name().into_string() {
-        Ok(name) => (name, None),
-        Err(raw) => (raw.to_string_lossy().into_owned(), Some(raw)),
-    };
-    let kind = if is_link(&meta) {
-        match fs::metadata(item.path()) {
-            Ok(target) if target.is_dir() => Kind::FolderLink,
-            Ok(_) => Kind::FileLink,
-            Err(_) => Kind::BrokenLink,
-        }
-    } else if meta.is_dir() {
-        Kind::Folder
-    } else {
-        Kind::File
-    };
-    Ok(Entry {
-        name_key: natural::key(&name),
-        hidden: is_hidden(&name, &meta),
-        size: (kind == Kind::File).then_some(meta.len()),
-        modified: meta.modified().ok(),
-        name,
-        raw_name,
-        kind,
-    })
 }
 
 /// True for symlinks and Windows junctions, the things that must never be followed by accident.
