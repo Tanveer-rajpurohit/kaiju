@@ -1,0 +1,30 @@
+import { expect, test } from './kaiju'
+
+test('Space shows a photo, text and code, and arrows go on to the next', async ({ kaiju, page }) => {
+  await kaiju.open('Downloads')
+  await kaiju.item('notes.txt').click()
+  await page.keyboard.press('Space')
+  const look = page.getByRole('dialog', { name: 'Quick look at notes.txt' })
+  await expect(look).toContainText('Buy milk')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('dialog', { name: 'Quick look at photo.jpg' }).locator('img')).toBeVisible()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(kaiju.item('photo.jpg')).toHaveAttribute('aria-selected', 'true')
+  await kaiju.item('server.rs').click()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('dialog')).toContainText('let port = 8080')
+})
+
+test('Markdown is shown with its headings and lists, and cannot run anything', async ({ kaiju, page }) => {
+  await kaiju.item('Code').dblclick()
+  await kaiju.item('website').dblclick()
+  await kaiju.item('readme.md').click()
+  await page.keyboard.press('Space')
+  const look = page.getByRole('dialog')
+  await expect(look.getByRole('heading', { name: 'Trip plan' })).toBeVisible()
+  await expect(look.getByRole('listitem')).toHaveText(['Tickets', 'Passport'])
+  await expect(look.locator('strong')).toHaveText('two')
+  await expect(look.locator('img')).toHaveCount(0)
+  await expect(look).toContainText('<img src=x')
+})
