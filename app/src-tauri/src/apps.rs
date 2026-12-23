@@ -33,6 +33,8 @@ pub struct Row {
     data_path: Option<String>,
     /// True when `size` is only the installer's own number.
     guessed: bool,
+    /// Places inside that could not be opened, so the real size is larger.
+    unreadable: usize,
     #[serde(flatten)]
     label: Label,
 }
@@ -50,15 +52,18 @@ pub async fn apps(app: AppHandle, found: Channel<Row>) -> Result<(), Failure> {
                 break;
             }
             let measure = |path: &Path| {
-                space::scan(path, &Progress::default()).map(|scan| scan.root.size).unwrap_or_default()
+                space::scan(path, &Progress::default())
+                    .map_or((0, 1), |scan| (scan.root.size, scan.unreadable.len()))
             };
             let folder = one.folder.clone().filter(|folder| is_its_own(folder));
-            let data = data_of(&one, &data_folders).filter(|data| folder.as_ref() != Some(data));
+            let data = data_of(&one, &data_folders);
             let measured = folder.as_deref().map(measure);
+            let (data_size, data_unreadable) = data.as_deref().map(measure).unwrap_or_default();
             let _ = found.send(Row {
-                size: measured.unwrap_or(one.claimed),
+                size: measured.map_or(one.claimed, |(size, _)| size),
+                unreadable: measured.map_or(0, |(_, unreadable)| unreadable) + data_unreadable,
                 guessed: measured.is_none(),
-                data: data.as_deref().map(measure).unwrap_or_default(),
+                data: data_size,
                 data_path: data.as_deref().map(pathcode::encode),
                 path: folder.as_deref().map(pathcode::encode),
                 icon: one.icon.as_deref().map(pathcode::encode),
@@ -93,7 +98,8 @@ fn data_of(app: &Installed, folders: &[PathBuf]) -> Option<PathBuf> {
         .flatten()
         .filter(|name| !name.is_empty() && !name.contains("..") && !name.starts_with('/'))
         .flat_map(|name| folders.iter().map(move |folder| folder.join(name)))
-        .find(|folder| folder.is_dir())
+        // Many apps are installed beside the data of others. That folder is the app, not its data.
+        .find(|folder| folder.is_dir() && app.folder.as_ref() != Some(folder))
 }
 
 /// Opens the system's own page for removing apps.
@@ -172,10 +178,10 @@ fn installed() -> Vec<Installed> {
                 let file = icon.rsplit_once(',').filter(|(_, index)| index.trim().parse::<i32>().is_ok());
                 PathBuf::from(file.map_or(icon.as_str(), |(file, _)| file).trim_matches('"'))
             });
-            let icon = icon.filter(|icon| icon.is_absolute() && !icon.starts_with(r"\\") && icon.is_file());
+            let icon = icon.filter(|icon| icon.is_absolute() && !is_network(icon) && icon.is_file());
             let folder = key.text("InstallLocation").map(|folder| PathBuf::from(folder.trim_matches('"')));
             let folder = folder
-                .filter(|folder| folder.is_absolute() && folder.is_dir())
+                .filter(|folder| folder.is_absolute() && !is_network(folder) && folder.is_dir())
                 .or_else(|| Some(icon.as_ref()?.parent()?.to_path_buf()).filter(|at| !in_windows(at)));
             let new = Installed {
                 name,
@@ -193,6 +199,11 @@ fn installed() -> Vec<Installed> {
         }
     }
     apps
+}
+
+#[cfg(windows)]
+fn is_network(path: &Path) -> bool {
+    path.to_string_lossy().replace('/', r"\").starts_with(r"\\")
 }
 
 #[cfg(windows)]
@@ -294,5 +305,30 @@ mod registry {
             };
             (result == 0).then_some(value)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_is_found_even_when_the_app_lives_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (local, roaming) = (dir.path().join("Local"), dir.path().join("Roaming"));
+        for folder in [local.join("Chat"), roaming.join("Chat"), roaming.join("Maker/Draw")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let folders = [local.clone(), roaming.clone()];
+        let app = |name: &str, folder: Option<PathBuf>| Installed {
+            name: name.into(),
+            maker: "Maker".into(),
+            folder,
+            ..Installed::default()
+        };
+        assert_eq!(data_of(&app("Chat", Some(local.join("Chat"))), &folders), Some(roaming.join("Chat")));
+        assert_eq!(data_of(&app("Draw", None), &folders), Some(roaming.join("Maker/Draw")));
+        assert_eq!(data_of(&app("Cha", None), &folders), None);
+        assert_eq!(data_of(&app("../Roaming", None), &folders), None);
     }
 }
