@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["crates/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/Tanveer-rajpurohit/kaiju"
+
+# Debug symbols for dependencies take gigabytes and are never needed here.
+[profile.dev.package."*"]
+debug = false

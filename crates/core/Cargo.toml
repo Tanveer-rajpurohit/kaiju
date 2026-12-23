@@ -1,0 +1,13 @@
+[package]
+name = "kaiju-core"
+description = "Listing, file actions, search, space and projects. No window code."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"
