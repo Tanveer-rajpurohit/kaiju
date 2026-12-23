@@ -1,0 +1,18 @@
+[package]
+name = "kaiju"
+description = "A file explorer that feels like Finder and shows what is eating your disk."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dirs = "7"
+kaiju-core = { path = "../../crates/core" }
+serde = { version = "1", features = ["derive"] }
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"

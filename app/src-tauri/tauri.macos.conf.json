@@ -1,0 +1,7 @@
+{
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Kaiju", "width": 1120, "height": 720, "minWidth": 640, "minHeight": 420, "titleBarStyle": "Overlay", "hiddenTitle": true }
+    ]
+  }
+}

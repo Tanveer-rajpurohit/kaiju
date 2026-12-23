@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/core"]
+members = ["crates/core", "app/src-tauri"]
+default-members = ["crates/core"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,3 +11,8 @@ repository = "https://github.com/Tanveer-rajpurohit/kaiju"
 # Debug symbols for dependencies take gigabytes and are never needed here.
 [profile.dev.package."*"]
 debug = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

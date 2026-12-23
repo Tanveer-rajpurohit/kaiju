@@ -59,7 +59,7 @@ fn is_recent(path: &Path, now: SystemTime) -> bool {
 }
 
 /// `canonicalize` adds `\\?\` on Windows, which would match none of the known places.
-fn without_prefix(path: PathBuf) -> PathBuf {
+pub fn without_prefix(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
         _ => path,
