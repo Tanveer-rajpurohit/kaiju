@@ -1,7 +1,9 @@
 use crate::state::{io_failure, path, work, App, Failure};
 use kaiju_core::bin::SystemBin;
+use kaiju_core::cleanup::without_prefix;
 use kaiju_core::listing::{self, Listing, Order, Row};
 use kaiju_core::ops::{self, Done, OnClash, Problem, ProblemKind, Step, Watch};
+use kaiju_core::space::{self, Progress};
 use kaiju_core::{pathcode, search};
 use serde::Serialize;
 use std::io;
@@ -9,6 +11,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use sysinfo::Disks;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
@@ -107,6 +110,17 @@ pub fn paths(app: State<App>, pane: &str, start: usize, count: usize) -> Vec<Str
         .take(count)
         .map(|entry| pathcode::encode(&listing.path(entry)))
         .collect()
+}
+
+/// The next row whose name starts with `text`, looking from `start` and then around.
+#[tauri::command]
+pub fn jump(app: State<App>, pane: &str, start: usize, text: &str) -> Option<usize> {
+    let listing = app.listing(pane)?;
+    let entries = listing.entries();
+    let text = text.to_lowercase();
+    (0..entries.len())
+        .map(|step| (start + step) % entries.len())
+        .find(|at| entries[*at].name.to_lowercase().starts_with(&text))
 }
 
 #[tauri::command]
@@ -260,11 +274,62 @@ pub async fn transfer(
         let cancel = app.start(job.clone());
         let watch = Reporter { cancel: &cancel, channel: progress, sent: Mutex::new((0, Instant::now())) };
         let run = if moving { ops::move_into } else { ops::copy_into };
+        if let Some(short) = missing_space(&items, &folder, moving, &cancel) {
+            app.finish(&job, &cancel);
+            return Err(short);
+        }
         let outcome = each(&app, items, &cancel, |item| run(item, &folder, clash, &SystemBin, &watch));
         app.finish(&job, &cancel);
         Ok(outcome)
     })
     .await
+}
+
+/// Says so before a copy starts when it cannot fit. Unknown sizes are left for the copy itself,
+/// which also stops safely on a full disk.
+fn missing_space(items: &[String], folder: &Path, moving: bool, cancel: &AtomicBool) -> Option<Failure> {
+    let disks = Disks::new_with_refreshed_list().ok()?;
+    let disk_of = |path: &Path| {
+        let path = path.canonicalize().map(without_prefix).ok()?;
+        disks
+            .iter()
+            .filter(|disk| path.starts_with(disk.mount_point()))
+            .max_by_key(|disk| disk.mount_point().as_os_str().len())
+    };
+    let target = disk_of(folder)?;
+    let mut needed = 0;
+    for item in items.iter().filter_map(|item| path(item).ok()) {
+        // A move on the same disk only changes a name.
+        if moving && disk_of(&item).is_some_and(|disk| disk.mount_point() == target.mount_point()) {
+            continue;
+        }
+        if cancel.load(Relaxed) {
+            return None;
+        }
+        let about = item.symlink_metadata().ok()?;
+        needed += if about.is_dir() {
+            space::scan(&item, &Progress::default()).ok()?.root.size
+        } else {
+            about.len()
+        };
+    }
+    let free = target.available_space();
+    (needed > free).then(|| Failure {
+        kind: ProblemKind::Full,
+        message: format!(
+            "Not enough space. This needs {} more. Nothing was copied.",
+            in_words(needed - free)
+        ),
+    })
+}
+
+fn in_words(bytes: u64) -> String {
+    const GB: u64 = 1024 * 1024 * 1024;
+    if bytes >= GB {
+        format!("{:.1} GB", bytes as f64 / GB as f64)
+    } else {
+        format!("{} MB", bytes.div_ceil(1024 * 1024))
+    }
 }
 
 /// Reverses the last action. Returns false when there is nothing to undo.
