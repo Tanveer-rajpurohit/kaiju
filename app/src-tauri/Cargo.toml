@@ -11,8 +11,23 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 dirs = "7"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 kaiju-core = { path = "../../crates/core" }
 serde = { version = "1", features = ["derive"] }
 sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
