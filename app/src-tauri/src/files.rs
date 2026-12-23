@@ -216,6 +216,10 @@ fn each(
 pub async fn duplicate(app: AppHandle, items: Vec<String>) -> Result<Outcome, Failure> {
     work(move || {
         let never = AtomicBool::new(false);
+        let folder = items.first().and_then(|item| path(item).ok()?.parent().map(Path::to_path_buf));
+        if let Some(short) = folder.and_then(|folder| missing_space(&items, &folder, false, &never)) {
+            return Err(short);
+        }
         Ok(each(&app.state::<App>(), items, &never, |item| ops::duplicate(item, &()).map(|done| vec![done])))
     })
     .await
@@ -313,7 +317,10 @@ fn missing_space(items: &[String], folder: &Path, moving: bool, cancel: &AtomicB
             about.len()
         };
     }
-    let free = target.available_space();
+    too_big(needed, target.available_space())
+}
+
+fn too_big(needed: u64, free: u64) -> Option<Failure> {
     (needed > free).then(|| Failure {
         kind: ProblemKind::Full,
         message: format!(
@@ -397,4 +404,23 @@ pub async fn open_item(item: String) -> Result<(), Failure> {
             .map_err(|error| io_failure(item)(io::Error::other(error)))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_how_much_space_is_missing_before_copying() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert!(too_big(GB, GB).is_none());
+        let short = too_big(3 * GB, GB / 2).unwrap();
+        assert_eq!(short.kind, ProblemKind::Full);
+        assert!(short.message.contains("2.5 GB more"), "{}", short.message);
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("small.txt"), "small").unwrap();
+        let items = [pathcode::encode(&dir.path().join("small.txt"))];
+        assert!(missing_space(&items, dir.path(), false, &AtomicBool::new(false)).is_none());
+    }
 }
