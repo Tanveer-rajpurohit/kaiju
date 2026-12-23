@@ -27,7 +27,7 @@ pub fn text(path: &Path) -> io::Result<Option<Text>> {
     let cut = bytes.len() as u64 > MOST_BYTES;
     bytes.truncate(MOST_BYTES as usize);
     let wide = |join: fn([u8; 2]) -> u16, bytes: &[u8]| {
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| join([pair[0], pair[1]])).collect();
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| join(*pair)).collect();
         String::from_utf16_lossy(&units)
     };
     let text = match bytes.as_slice() {
