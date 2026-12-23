@@ -28,6 +28,8 @@ pub struct Measured {
     whole: Item,
     items: Vec<Item>,
     unreadable: usize,
+    /// The first of them, to show by name.
+    unread: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -47,13 +49,18 @@ fn item(node: &Node, places: &Places) -> Item {
     }
 }
 
+/// A whole drive can have thousands, which nobody reads.
+const UNREAD_SHOWN: usize = 200;
+
 fn measured(scan: &Scan, at: &Path) -> Option<Measured> {
     let places = known_places();
     let node = scan.root.find(at)?;
+    let unread: Vec<_> = scan.unreadable.iter().filter(|path| path.starts_with(at)).collect();
     Some(Measured {
         whole: item(node, &places),
         items: node.children.iter().map(|child| item(child, &places)).collect(),
-        unreadable: scan.unreadable.iter().filter(|path| path.starts_with(at)).count(),
+        unreadable: unread.len(),
+        unread: unread.iter().take(UNREAD_SHOWN).map(|path| pathcode::encode(path)).collect(),
     })
 }
 
