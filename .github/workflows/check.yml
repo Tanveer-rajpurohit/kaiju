@@ -34,5 +34,16 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      # Timing runs by itself, after everything else, so nothing competes for the processor.
+
+  # Its own job, so nothing competes for the processor and a slow result cannot hide a real failure.
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo test --release --locked --test listing -- --ignored --nocapture
