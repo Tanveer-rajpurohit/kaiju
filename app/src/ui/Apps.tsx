@@ -34,7 +34,7 @@ export function Apps({ onOpen, onNotice }: { onOpen: (path: string) => void; onN
             <Picture row={app.icon ? { path: app.icon, name: app.icon, kind: 'file' } : { path: app.name, name: 'app.app', kind: 'file' }} size={36} />
             <div className="what">
               <strong className="name">{app.name}</strong>
-              <small>{[app.maker, app.importance === 'keep' && app.reason, app.guessed && 'Size given by its installer.'].filter(Boolean).join('. ')}</small>
+              <small>{[app.maker, app.importance === 'keep' && app.reason, app.guessed && 'Size given by its installer', app.unreadable > 0 && 'Some of its folders could not be opened, so it is larger'].filter(Boolean).join('. ')}</small>
               <span className="bar" aria-hidden="true">
                 <i className="app-part" style={{ width: `${(app.size / largest) * 100}%` }} />
                 {app.data > 0 && <i className="data-part" style={{ width: `${(app.data / largest) * 100}%` }} />}

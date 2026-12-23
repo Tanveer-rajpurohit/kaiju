@@ -44,3 +44,30 @@ test('typing goes to a name, and Ctrl+L goes to a path', async ({ kaiju, page })
   await page.keyboard.press('Enter')
   await expect(kaiju.item('Lisbon.txt')).toBeVisible()
 })
+
+test('a space is part of a name while typing it', async ({ kaiju, page }) => {
+  await kaiju.open('Documents')
+  await kaiju.files.focus()
+  await page.keyboard.type('budget 2')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(kaiju.item('budget 2.xlsx')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('every page and both panes can be reached without a mouse', async ({ kaiju, page }) => {
+  for (const [name, inside] of [['What takes space', 'Find out what fills your disk'], ['Apps', 'Movie Maker'], ['Projects', 'website']] as const) {
+    await kaiju.place(name).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText(inside, { exact: true })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Open website in a terminal' }).press('Enter')
+  await expect(page.locator('html')).toHaveAttribute('data-opened', 'terminal /Users/me/Code/website')
+  await kaiju.place('Documents').press('Enter')
+  await expect(kaiju.files).toBeVisible()
+  await page.keyboard.press('Control+\\')
+  const second = page.getByRole('listbox', { name: 'Files in the second pane' })
+  await kaiju.files.focus()
+  for (let n = 0; n < 5 && !(await second.evaluate((list) => list === document.activeElement)); n++) await page.keyboard.press('Tab')
+  await expect(second).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(second.getByRole('option', { name: 'notes.txt,' })).toHaveAttribute('aria-selected', 'true')
+})

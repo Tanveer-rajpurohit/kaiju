@@ -64,6 +64,8 @@ export interface SpaceItem {
 export interface Measured extends SpaceItem {
   items: SpaceItem[]
   unreadable: number
+  /** The first of them, by name. */
+  unread: string[]
 }
 
 export type OnClash = 'ask' | 'keepBoth' | 'replace'
@@ -95,6 +97,7 @@ export interface InstalledApp {
   data: number
   data_path: string | null
   guessed: boolean
+  unreadable: number
   importance: Importance
   reason: string
 }

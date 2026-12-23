@@ -45,3 +45,18 @@ test('each folder keeps its own view, also after a restart', async ({ kaiju, pag
   await kaiju.open('Downloads')
   await expect(page.getByRole('button', { name: 'Gallery' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('a folder seen before keeps its view when another one is changed', async ({ kaiju, page }) => {
+  await kaiju.open('Documents')
+  await kaiju.open('Downloads')
+  await page.getByRole('button', { name: 'List' }).click()
+  await kaiju.open('Documents')
+  await expect(page.getByRole('button', { name: 'Icons' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the list sorts by date', async ({ kaiju, page }) => {
+  await kaiju.open('Documents')
+  await page.getByRole('button', { name: 'List' }).click()
+  await page.getByRole('button', { name: 'Date modified' }).click()
+  await expect.poll(kaiju.names).toEqual(['Trips', 'Empty', 'notes.txt', 'budget 10.xlsx', 'budget 2.xlsx'])
+})

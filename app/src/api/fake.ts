@@ -47,6 +47,10 @@ if (location.search.includes('huge')) {
   for (let n = 0; n < 100_000; n++) items.set(`${HOME}/Desktop/file ${n}.txt`, { size: n, modified: 0 })
 }
 
+/** Tests can ask for a slow drive, or for a film that another app has open once. */
+const slow = location.search.includes('slow')
+let busy = location.search.includes('busy')
+
 const fail = (kind: Failure['kind'], message: string): never => {
   throw { kind, message } satisfies Failure
 }
@@ -104,7 +108,7 @@ function space(path: string): SpaceItem {
 
 function measure(path: string): Measured {
   return {
-    ...space(path), unreadable: path === '/' ? 2 : 0,
+    ...space(path), unreadable: path === '/' ? 2 : 0, unread: path === '/' ? [`${HOME}/Locked`, '/System/private'] : [],
     items: children(path).map(([at]) => space(at)).filter((item) => item.size >= MB).sort((a, b) => b.size - a.size),
   }
 }
@@ -145,9 +149,9 @@ export const fakeApi: Api = {
     document.documentElement.dataset.opened = `${tool} ${folder}`
   },
   async apps(onFound) {
-    onFound({ name: 'Notes', maker: 'Small Studio', path: '/System', icon: null, size: 90 * MB, data: 12 * MB, data_path: HOME, guessed: false, importance: 'yourChoice', reason: 'An app. Remove it if you no longer use it.' })
-    onFound({ name: 'Video Runtime', maker: 'Big Studio', path: '/System', icon: null, size: 40 * MB, data: 0, data_path: null, guessed: false, importance: 'keep', reason: 'Other apps or your hardware need it.' })
-    onFound({ name: 'Movie Maker', maker: 'Big Studio', path: '/System', icon: null, size: 2_400 * MB, data: 3_100 * MB, data_path: HOME, guessed: false, importance: 'yourChoice', reason: 'An app. Remove it if you no longer use it.' })
+    onFound({ name: 'Notes', maker: 'Small Studio', path: '/System', icon: null, size: 90 * MB, data: 12 * MB, data_path: HOME, guessed: false, unreadable: 0, importance: 'yourChoice', reason: 'An app. Remove it if you no longer use it.' })
+    onFound({ name: 'Video Runtime', maker: 'Big Studio', path: '/System', icon: null, size: 40 * MB, data: 0, data_path: null, guessed: false, unreadable: 0, importance: 'keep', reason: 'Other apps or your hardware need it.' })
+    onFound({ name: 'Movie Maker', maker: 'Big Studio', path: '/System', icon: null, size: 2_400 * MB, data: 3_100 * MB, data_path: HOME, guessed: false, unreadable: 0, importance: 'yourChoice', reason: 'An app. Remove it if you no longer use it.' })
   },
   async manageApps() {
     document.documentElement.dataset.opened = 'manage apps'
@@ -168,6 +172,7 @@ export const fakeApi: Api = {
   },
   async openFolder(pane, folder, hidden, order): Promise<Folder> {
     if (folder !== '/' && items.get(folder)?.size !== null) fail('missing', `${folder}: This folder does not exist.`)
+    if (slow && folder.endsWith('/Downloads')) await new Promise((done) => setTimeout(done, 2_500))
     if (folder.endsWith('/Locked')) fail('noPermission', `${folder}: Access is denied.`)
     const rows = children(folder).map(row).filter((one) => hidden || !one.hidden).sort(compare(order))
     listings.set(pane, rows)
@@ -204,11 +209,18 @@ export const fakeApi: Api = {
     return { placed, finished: placed.length, failed: [], cancelled: false }
   },
   async remove(paths) {
-    remember()
+    const film = busy && paths.find((path) => nameOf(path) === 'film.mp4')
+    if (film) {
+      busy = false
+      const rest = await fakeApi.remove(paths.filter((path) => path !== film))
+      return { ...rest, failed: [{ item: film, kind: 'inUse', message: `${film}: Another app is using this.` }] }
+    }
+    if (paths.length) remember()
     for (const path of paths) for (const at of [...items.keys()]) if (at === path || inside(at, path)) items.delete(at)
     return { placed: [], finished: paths.length, failed: [], cancelled: false }
   },
   async transfer(_job, paths, folder, moving, clash) {
+    if (slow) await new Promise((done) => setTimeout(done, 1_200))
     const outcome: Outcome = { placed: [], finished: 0, failed: [], cancelled: false }
     const before = new Map(items)
     for (const from of paths) {

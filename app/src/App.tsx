@@ -8,7 +8,7 @@ import { ColumnView } from './ui/Columns'
 import { Details } from './ui/Details'
 import { Dialog } from './ui/Dialog'
 import { ArtColours } from './ui/FileArt'
-import { IconView, ListView, Results, type FilesProps } from './ui/Files'
+import { dropTarget, IconView, ListView, Results, type FilesProps } from './ui/Files'
 import { GalleryView } from './ui/Gallery'
 import { Home } from './ui/Home'
 import { Icon, type IconName } from './ui/icons'
@@ -63,7 +63,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; actions: Action[] } | null>(null)
   const [clash, setClash] = useState<Clash | null>(null)
-  const [renaming, setRenaming] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<{ side: Side; path: string } | null>(null)
+  const [inUse, setInUse] = useState<{ items: string[]; message: string; again: (items: string[]) => void } | null>(null)
   const [clipboard, setClipboard] = useState<{ items: string[]; moving: boolean } | null>(null)
   const [busy, setBusy] = useState<{ job: string; text: string; bytes: number } | null>(null)
   const [dialog, setDialog] = useState<'settings' | 'go' | null>(null)
@@ -95,7 +96,7 @@ export function App() {
   const side: Side = tab.panes[1] ? tab.side : 0
   const pane = side === 1 ? right : left
   const look = side === 1 ? lookRight : lookLeft
-  const setSide = (next: Side) => { if (next !== side) { setTabs((all) => all.map((one) => (one.id === open ? { ...one, side: next } : one))); setWords('') } }
+  const setSide = (next: Side) => { if (next !== side) { pane.stopSearch(); setTabs((all) => all.map((one) => (one.id === open ? { ...one, side: next } : one))); setWords('') } }
   const page = isPage(pane.path)
 
   const loadPlaces = useCallback(() => api.places().then(setPlaces).catch((error) => setNotice(asFailure(error).message)), [])
@@ -107,12 +108,20 @@ export function App() {
     if (places) setTabs((all) => all.map((one) => (one.panes[0].at < 0 ? { ...one, panes: [at(settings.start === 'home' ? PAGES.home : places.home), null] } : one)))
   }, [places])
   useEffect(() => {
-    if (pane.folder?.name && pane.folder.path === pane.path && pane.folder.parent) visited(pane.folder.name, pane.folder.path)
+    const folder = pane.folder
+    if (!folder?.name || folder.path !== pane.path || !folder.parent) return
+    // Folders that are only passed through on the way to another are not worth remembering.
+    const timer = setTimeout(() => visited(folder.name, folder.path), 3_000)
+    return () => clearTimeout(timer)
+  }, [pane.folder, pane.path])
+  // A folder keeps the view it was first seen in, also when another one gets a new view.
+  useEffect(() => {
+    if (pane.path && pane.folder?.path === pane.path && !looks.has(pane.path)) rememberLook(pane.path, look)
   }, [pane.folder, pane.path])
 
   // Another app may have changed the folder while Kaiju was behind it.
   const refresh = useRef(() => {})
-  refresh.current = () => { if (!renaming) { if (!isPage(left.path)) void left.refresh(); if (tab.panes[1] && !isPage(right.path)) void right.refresh() } }
+  refresh.current = () => { if (!renaming) { void left.refresh(); void right.refresh() } }
   useEffect(() => {
     const focused = () => refresh.current()
     addEventListener('focus', focused)
@@ -130,6 +139,9 @@ export function App() {
   const runSearch = useRef(pane.search)
   runSearch.current = pane.search
   const search = () => runSearch.current(words, everywhere ? home : undefined)
+  /** Results change when an action moved or removed one of them. */
+  const searchAgain = useRef(async () => {})
+  searchAgain.current = async () => { if (pane.results && words) await search() }
   useEffect(() => {
     const timer = setTimeout(() => {
       search().then((summary) => {
@@ -189,15 +201,22 @@ export function App() {
     void loadPlaces()
   }
   const report = (outcome: Outcome, did: string) => {
-    const first = outcome.failed.find((one) => one.kind !== 'clash')
+    const first = outcome.failed.find((one) => one.kind !== 'clash' && one.kind !== 'inUse')
     if (first) setNotice(outcome.failed.length > 1 ? `${count(outcome.failed.length, 'item')} failed. ${first.message}` : first.message)
     else if (outcome.cancelled) setNotice(`Stopped. ${count(outcome.finished, 'item')} ${did}.`)
     else if (outcome.finished) setNotice(`${count(outcome.finished, 'item')} ${did}.`)
   }
   /** Reads both panes again, because an action in one can change the other. */
-  const refreshAll = async (select?: string[]) => {
-    const other = side === 1 ? left : right
-    await Promise.all([isPage(pane.path) ? null : pane.refresh(select), tab.panes[1] && !isPage(other.path) ? other.refresh() : null])
+  const refreshAll = async (what?: Parameters<typeof pane.refresh>[0]) => {
+    await Promise.all([left.refresh(what), right.refresh(what)])
+    await searchAgain.current()
+  }
+  /** The items an action did not finish. */
+  const without = (all: string[], outcome: Outcome) => all.filter((item) => !outcome.failed.some((one) => one.item === item))
+  /** Asks about files that another app has open, and tries only those again. */
+  const askInUse = (outcome: Outcome, again: (items: string[]) => void) => {
+    const open = outcome.failed.filter((one) => one.kind === 'inUse')
+    if (open.length) setInUse({ items: open.map((one) => one.item), message: open[0]!.message, again })
   }
   const transfer = (items: string[], folder: string, moving: boolean, onClash: OnClash = 'ask') => attempt(async () => {
     const job = `transfer ${Date.now()}`
@@ -209,10 +228,11 @@ export function App() {
       const clashes = outcome.failed.filter((one) => one.kind === 'clash').map((one) => one.item)
       if (clashes.length) setClash({ items: clashes, folder, moving })
       report(outcome, moving ? 'moved' : 'copied')
-      await refreshAll(folder === pane.path ? outcome.placed : [])
+      askInUse(outcome, (left) => void transfer(left, folder, moving, onClash))
+      await refreshAll({ made: outcome.placed, folder, gone: moving && !outcome.cancelled ? without(items, outcome) : [] })
     } finally {
       clearTimeout(timer)
-      setBusy(null)
+      setBusy((now) => (now?.job === job ? null : now))
     }
   })
 
@@ -220,6 +240,12 @@ export function App() {
   const one = items.length === 1
   const row = pane.selectedRow && pane.selected.has(pane.selectedRow.path) ? pane.selectedRow : undefined
   const here = !!pane.path && !page && !!pane.folder && !pane.results
+  const remove = (what: string[]): Promise<void> => attempt(async () => {
+    const outcome = await api.remove(what)
+    report(outcome, 'moved to the bin')
+    askInUse(outcome, (left) => void remove(left))
+    await refreshAll({ gone: without(what, outcome) })
+  })
   const actions = {
     copy: () => setClipboard({ items, moving: false }),
     cut: () => setClipboard({ items, moving: true }),
@@ -231,21 +257,16 @@ export function App() {
     duplicate: () => attempt(async () => {
       const outcome = await api.duplicate(items)
       report(outcome, 'duplicated')
-      await refreshAll(outcome.placed)
+      await refreshAll({ made: outcome.placed, folder: pane.path })
     }),
-    remove: () => attempt(async () => {
-      const outcome = await api.remove(items)
-      report(outcome, 'moved to the bin')
-      if (pane.results) await search()
-      await refreshAll([])
-    }),
+    remove: () => remove(items),
     newFolder: () => attempt(async () => {
       if (!pane.path || page) return
       for (let n = 1; ; n++) {
         try {
           const made = await api.newFolder(pane.path, n === 1 ? 'New folder' : `New folder ${n}`)
-          await refreshAll(made ? [made] : [])
-          return setRenaming(made)
+          await refreshAll({ made: made ? [made] : [], folder: pane.path })
+          return setRenaming(made ? { side, path: made } : null)
         } catch (error) {
           if (asFailure(error).kind !== 'clash') throw error
         }
@@ -255,7 +276,7 @@ export function App() {
       setNotice((await api.undo()) ? 'Undone.' : 'Nothing to undo.')
       await refreshAll()
     }),
-    rename: () => one && setRenaming(items[0]!),
+    rename: () => one && setRenaming({ side, path: items[0]! }),
     open: () => row && openRow(row),
     look: () => {
       if (!row) return
@@ -265,8 +286,7 @@ export function App() {
   }
   const saveName = (target: Row, name: string) => attempt(async () => {
     const made = await api.rename(target.path, name)
-    await refreshAll(made ? [made] : [])
-    if (pane.results) await search()
+    await refreshAll({ made: made ? [made] : [], folder: folderOf(target.path), gone: [target.path] })
   })
 
   // Built when the menu opens, from the selection at that moment.
@@ -298,6 +318,9 @@ export function App() {
     setMenu({ ...place, actions: list.filter((action) => action !== false) })
   }
 
+  // The file may have been removed by another app while it was being looked at.
+  useEffect(() => { if (looking && !row) setLooking(null) }, [looking, row])
+
   const step = (by: number) => pane.pick(Math.max(0, Math.min(pane.total - 1, pane.active + by)), 'one')
   const acrossNow = useRef<[number, number]>([1, 1])
   const onColumnsLeft = useCallback((n: number) => { acrossNow.current[0] = n }, [])
@@ -311,7 +334,7 @@ export function App() {
       event.preventDefault()
       action()
     }
-    if (dialog || clash || looking) return
+    if (dialog || clash || inUse || looking) return
     if (mod && key === 'f') return run(() => searchBox.current?.focus())
     if (mod && key === 'l') return run(() => setDialog('go'))
     if (mod && key === 't') return run(() => newTab())
@@ -338,7 +361,8 @@ export function App() {
     if (mod && key === 'a') return run(pane.selectAll)
     if (key === 'escape') return run(() => { setClipboard(null); pane.clearSelection() })
     if (items.length) {
-      if (key === ' ') return run(actions.look)
+      // While a name is being typed, a space is part of it.
+      if (key === ' ' && Date.now() - typed.current.at > 900) return run(actions.look)
       if (mod && key === 'c') return run(actions.copy)
       if (mod && key === 'x') return run(actions.cut)
       if (mod && key === 'd') return run(actions.duplicate)
@@ -389,7 +413,7 @@ export function App() {
     const current = which === side
     const split = !!tab.panes[1]
     const files: FilesProps = {
-      id: one.id, label: which ? 'Files in the second pane' : 'Files', total: one.total, rowAt: one.rowAt, need: one.need, active: one.active, selected: one.selected, cut, renaming,
+      id: one.id, label: which ? 'Files in the second pane' : 'Files', total: one.total, rowAt: one.rowAt, need: one.need, active: one.active, selected: one.selected, cut, renaming: renaming?.side === which ? renaming.path : null,
       order: ownLook.order, words: one.results ? words : null, home, folder: one.path,
       onOrder: sortBy, onPick: one.pick, onClear: one.clearSelection, onOpen: openRow, onRename: saveName,
       onRenameEnd: () => { setRenaming(null); focusFiles() },
@@ -430,6 +454,7 @@ export function App() {
         onPointerDownCapture={() => setSide(which)} onFocusCapture={() => setSide(which)}>
         {split && <h2 className="pane-title">{nameIn(one.path)}</h2>}
         {content()}
+        {one.loading && one.folder?.path !== one.path && <Waiting name={nameIn(one.path)} onStop={one.stopLoading} />}
       </section>
     )
   }
@@ -494,16 +519,14 @@ export function App() {
             {tabs.map((one) => {
               const history = one.panes[one.panes[1] ? one.side : 0]!
               return (
-                <div key={one.id} className="tab" role="presentation">
-                  <button role="tab" aria-selected={one.id === open} onClick={() => { setOpen(one.id); setWords('') }} onAuxClick={(event) => event.button === 1 && closeTab(one.id)}>{nameIn(history.paths[history.at] ?? null)}</button>
-                  <button className="tool" aria-label={`Close ${nameIn(history.paths[history.at] ?? null)}`} onClick={() => closeTab(one.id)}><Icon name="close" /></button>
-                </div>
+                <TabButton key={one.id} path={history.paths[history.at] ?? null} open={one.id === open} onOpen={() => { setOpen(one.id); setWords('') }}
+                  onClose={() => closeTab(one.id)} onDrop={(dropped, folder, copy) => void transfer(dropped, folder, !copy)} />
               )
             })}
             <button className="tool" aria-label="New tab" title="New tab" onClick={() => newTab()}><Icon name="plus" /></button>
           </div>
         )}
-        <div className="sheet">
+        <div className="sheet" {...(tabs.length > 1 && { role: 'tabpanel', 'aria-label': title })}>
           {pane.results && (
             <div className="scope">
               <span role="status">{count(pane.total, 'result')}</span>
@@ -572,6 +595,16 @@ export function App() {
           </form>
         </Dialog>
       )}
+      {inUse && (
+        <Dialog title={inUse.items.length === 1 ? `${nameIn(inUse.items[0]!)} is in use` : `${count(inUse.items.length, 'item')} are in use`} onClose={() => setInUse(null)}>
+          <p>Another app has {inUse.items.length === 1 ? 'it' : 'them'} open. Close {inUse.items.length === 1 ? 'it' : 'them'} there, then try again.</p>
+          <p className="where">{inUse.message}</p>
+          <footer>
+            <button className="button" onClick={() => setInUse(null)}>Skip</button>
+            <button className="button primary" onClick={() => { setInUse(null); inUse.again(inUse.items) }}>Try again</button>
+          </footer>
+        </Dialog>
+      )}
       {clash && (
         <Dialog title={clash.items.length === 1 ? 'This name is already used' : `${count(clash.items.length, 'name')} are already used`} onClose={() => setClash(null)}>
           <p>The folder already has {clash.items.length === 1 ? 'an item with this name' : 'items with these names'}. If you replace, the old one moves to the bin.</p>
@@ -589,4 +622,39 @@ export function App() {
 /** The same order object until something in it changes, so a folder is not read again for nothing. */
 function useOrder({ by, descending }: Order, foldersFirst: boolean) {
   return useMemo<Order>(() => ({ by, descending, foldersFirst }), [by, descending, foldersFirst])
+}
+
+/** A folder in a tab takes dropped files, like the folder itself. The arrow keys go from tab to tab. */
+function TabButton({ path, open, onOpen, onClose, onDrop }: { path: string | null; open: boolean; onOpen: () => void; onClose: () => void; onDrop: FilesProps['onDrop'] }) {
+  const [target, setTarget] = useState(false)
+  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+    if (!step) return
+    event.stopPropagation()
+    const all = [...event.currentTarget.closest('[role=tablist]')!.querySelectorAll<HTMLElement>('[role=tab]')]
+    const next = all[(all.indexOf(event.currentTarget) + step + all.length) % all.length]
+    next?.focus()
+    next?.click()
+  }
+  return (
+    <div className={target ? 'tab target' : 'tab'} role="presentation" {...dropTarget(isPage(path) ? null : path, onDrop, setTarget)}>
+      <button role="tab" aria-selected={open} tabIndex={open ? 0 : -1} onKeyDown={onKeyDown} onClick={onOpen} onAuxClick={(event) => event.button === 1 && onClose()}>{nameIn(path)}</button>
+      <button className="tool" aria-label={`Close ${nameIn(path)}`} onClick={onClose}><Icon name="close" /></button>
+    </div>
+  )
+}
+
+/** Shown only when a folder takes long enough to wonder about. */
+function Waiting({ name, onStop }: { name: string; onStop: () => void }) {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), 500)
+    return () => clearTimeout(timer)
+  }, [])
+  return shown && (
+    <div className="waiting" role="status">
+      <span>Opening {name}</span>
+      <button className="button" onClick={onStop}>Stop</button>
+    </div>
+  )
 }

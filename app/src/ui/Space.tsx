@@ -113,7 +113,11 @@ export function Space({ places, start, onOpen, onNotice }: { places: Places; sta
       </header>
       <h2 className="total"><strong>{size(at.size)}</strong> in {count(at.files, 'file')}</h2>
       {at.unreadable > 0 && (
-        <p className="warning"><Icon name="warning" />{count(at.unreadable, 'place')} could not be opened, so the real total is higher.</p>
+        <details className="warning">
+          <summary><Icon name="warning" />{count(at.unreadable, 'place')} could not be opened, so the real total is higher.</summary>
+          <ul>{at.unread.map((path) => <li key={path}>{path}</li>)}</ul>
+          {at.unreadable > at.unread.length && <p>{(at.unreadable - at.unread.length).toLocaleString('en')} more are not listed.</p>}
+        </details>
       )}
       {/* The list below says the same in words, so the picture is hidden from screen readers. */}
       <div className="spikes" aria-hidden="true">

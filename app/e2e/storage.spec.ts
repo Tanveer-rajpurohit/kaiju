@@ -48,3 +48,10 @@ test('installed apps show their hidden data', async ({ kaiju, page }) => {
   await page.getByRole('button', { name: 'Remove apps' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-opened', 'manage apps')
 })
+
+test('places that could not be opened are listed by name', async ({ kaiju, page }) => {
+  await kaiju.place('Home').click()
+  await page.getByRole('button', { name: 'See what fills Computer' }).click()
+  await page.getByText('2 places could not be opened').click()
+  await expect(page.getByText('/System/private')).toBeVisible()
+})

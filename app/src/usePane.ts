@@ -24,6 +24,22 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
   const anchor = useRef(-1)
   const reveal = useRef<string | null>(null)
   const path = history.paths[history.at] ?? null
+  /** The folder whose rows can be selected. The one before it may stay on screen while this one opens. */
+  const ready = useRef<string | null>(null)
+  const searches = useRef(0)
+  const searching = useRef(false)
+
+  /** Nothing may stay selected once it is out of sight, or Delete would act on it. */
+  const stopSearch = useCallback(() => {
+    if (!searching.current) return
+    searching.current = false
+    searches.current++
+    setResults(null)
+    setSelected(NONE)
+    setActive(-1)
+    anchor.current = -1
+    void api.cancel('search')
+  }, [])
 
   const load = useCallback(async (target: string, keep: boolean) => {
     const mine = ++turn.current
@@ -43,6 +59,7 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
       const opened = await api.openFolder(id, target, hidden, order)
       complete = true
       if (!current()) return
+      ready.current = target
       pages.current = new Map([[0, opened.rows]])
       asked.current = new Set([0])
       setFolder(opened)
@@ -58,6 +75,7 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
     } catch (error) {
       const failure = asFailure(error)
       if (!current() || failure.kind === 'cancelled') return
+      ready.current = null
       setFolder(null)
       setProblem(failure)
     } finally {
@@ -68,27 +86,28 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
 
   const lastPath = useRef<string | null>(null)
   useEffect(() => {
-    if (!path || isPage(path)) {
-      turn.current++
-      lastPath.current = path
-      setFolder(null)
-      setProblem(null)
-      setLoading(false)
-      setSelected(NONE)
-      setResults(null)
-      setActive(-1)
-      return
-    }
     const same = lastPath.current === path
     lastPath.current = path
     if (!same) {
+      stopSearch()
+      ready.current = null
       setSelected(NONE)
       setActive(-1)
-      setResults(null)
       anchor.current = -1
     }
+    if (!path || isPage(path)) {
+      turn.current++
+      setFolder(null)
+      setProblem(null)
+      setLoading(false)
+      return
+    }
     void load(path, same)
-  }, [path, load])
+  }, [path, load, stopSearch])
+
+  // Actions finish later, when another folder may be open, so they ask for the newest values.
+  const newest = useRef({ path, load })
+  newest.current = { path, load }
 
   const total = results ? results.length : folder?.total ?? 0
   const rowAt = useCallback(
@@ -115,13 +134,24 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
     return results ? results.slice(low, high + 1).map((row) => row.path) : api.paths(id, low, high - low + 1)
   }
 
+  const canSelect = () => !!results || (!!path && ready.current === path)
+  const sameView = () => {
+    const [folder, search] = [newest.current.path, searches.current]
+    return () => newest.current.path === folder && searches.current === search
+  }
+
   const pick = async (index: number, how: 'one' | 'toggle' | 'range') => {
-    if (index < 0 || index >= total) return
+    if (index < 0 || index >= total || !canSelect()) return
     setActive(index)
-    if (how === 'range' && anchor.current >= 0) return setSelected(new Set(await pathsIn(anchor.current, index)))
+    const still = sameView()
+    if (how === 'range' && anchor.current >= 0) {
+      const paths = await pathsIn(anchor.current, index)
+      if (still()) setSelected(new Set(paths))
+      return
+    }
     anchor.current = index
     const [found] = rowAt(index) ? [rowAt(index)!.path] : await pathsIn(index, index)
-    if (!found) return
+    if (!found || !still()) return
     setSelected((old) => {
       if (how !== 'toggle') return new Set([found])
       const next = new Set(old)
@@ -134,7 +164,7 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
   const go = (to: string, select?: string) => {
     reveal.current = select ?? null
     if (to === path) {
-      setResults(null)
+      stopSearch()
       if (select) void load(to, true)
       return
     }
@@ -144,11 +174,11 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
   const search = async (words: string, where = path) => {
     if (!path || !where || isPage(where)) return null
     if (!words.trim()) {
-      setResults(null)
-      void api.cancel('search')
+      stopSearch()
       return null
     }
     const found: Row[] = []
+    searching.current = true
     setSelected(NONE)
     setActive(-1)
     setResults([])
@@ -160,8 +190,6 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
     })
     return mine === searches.current ? summary : null
   }
-  const searches = useRef(0)
-
   return {
     id, path, folder, problem, loading, selected, active, total, results, rowAt, need, pick, go, search,
     canBack: history.at > 0,
@@ -169,16 +197,34 @@ export function usePane(id: string, history: History, setHistory: (change: (old:
     back: () => setHistory((h) => ({ ...h, at: Math.max(0, h.at - 1) })),
     forward: () => setHistory((h) => ({ ...h, at: Math.min(h.paths.length - 1, h.at + 1) })),
     clearSelection: useCallback(() => setSelected(NONE), []),
-    selectAll: async () => total && setSelected(new Set(await pathsIn(0, total - 1))),
-    stopSearch: () => { searches.current++; setResults(null); void api.cancel('search') },
-    /** Reads the folder again and selects what an action made. */
-    refresh: async (select?: string[]) => {
-      if (!path) return
-      if (select) {
-        setSelected(new Set(select))
-        reveal.current = select[0] ?? null
+    selectAll: async () => {
+      if (!total || !canSelect()) return
+      const still = sameView()
+      const paths = await pathsIn(0, total - 1)
+      if (still()) setSelected(new Set(paths))
+    },
+    stopSearch,
+    /** Gives up on a folder that takes too long. */
+    stopLoading: () => {
+      turn.current++
+      setLoading(false)
+      void api.cancel(`open ${id}`)
+      if (history.at > 0) setHistory((h) => ({ ...h, at: h.at - 1 }))
+      else setProblem({ kind: 'cancelled', message: 'You stopped opening this folder.' })
+    },
+    /**
+     * Reads the open folder again after an action. `made` is selected when this is the folder it was
+     * made in, and `gone` can no longer be selected.
+     */
+    refresh: async ({ made, folder: madeIn, gone }: { made?: string[]; folder?: string | null; gone?: string[] } = {}) => {
+      const { path: open, load: read } = newest.current
+      if (!open || isPage(open)) return
+      if (gone?.length) setSelected((old) => (gone.some((item) => old.has(item)) ? new Set([...old].filter((item) => !gone.includes(item))) : old))
+      if (made?.length && madeIn === open && !searching.current) {
+        setSelected(new Set(made))
+        reveal.current = made[0]!
       }
-      await load(path, true)
+      await read(open, true)
     },
     selectedRow: useMemo(() => (active >= 0 ? rowAt(active) : undefined), [active, rowAt]),
   }

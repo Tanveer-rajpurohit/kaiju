@@ -47,7 +47,7 @@ export const ProjectFacts = ({ project }: { project: Project }) => (
   <p className="project-facts">
     {project.language && <span>{project.language}</span>}
     {project.branch && <span><Icon name="branch" />{project.branch}</span>}
-    {project.edited !== null && <span>{project.edited ? count(project.edited, 'edited file') : 'No edited files'}</span>}
+    {!!project.edited && <span>{count(project.edited, 'edited file')}</span>}
   </p>
 )
 

@@ -47,7 +47,9 @@ mark { background: none; color: var(--tint); font-weight: 700; }
 .sidebar .icon { color: var(--tint); }
 .settings .icon { color: var(--muted); }
 .sidebar .note { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.sidebar .meter { grid-column: 2 / -1; margin-block: 5px 3px; }
+.sidebar .name:has(~ .note) { grid-column: 2 / -1; }
+.sidebar .note { grid-area: 2 / 3; }
+.sidebar .meter { grid-area: 2 / 2; }
 .sidebar li > button[aria-current] { background: var(--chosen); font-weight: 600; }
 .sidebar li > button[aria-current] .note { color: inherit; font-weight: 400; }
 .sidebar .target { outline: 2px solid var(--tint); outline-offset: -2px; }
@@ -230,6 +232,10 @@ mark { background: none; color: var(--tint); font-weight: 700; }
 .status :focus-visible { outline-offset: -2px; }
 input[type='range'] { width: 96px; accent-color: var(--accent); }
 
+dialog .where { font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.tab.target { outline: 2px solid var(--tint); border-radius: 8px; }
+.waiting { position: absolute; z-index: 5; inset: 40% auto auto 50%; translate: -50%; display: flex; align-items: center; gap: 16px; padding: 10px 10px 10px 16px; border-radius: 12px; background: var(--raised); box-shadow: var(--lift); white-space: nowrap; }
+
 .empty { position: absolute; inset: 42% 0 auto; text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; }
 .message { margin: auto; text-align: center; max-width: 420px; padding: 24px; display: grid; gap: 8px; justify-items: center; }
 .message h2 { font-size: 16px; }
@@ -365,7 +371,10 @@ input[type='radio'], input[type='checkbox'] { accent-color: var(--accent); }
 .space.start li button:hover { background: var(--hover); }
 .space.start li span { margin-inline-start: auto; color: var(--muted); }
 .space.start li .icon { color: var(--tint); }
-.space .warning { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.space .warning { margin-top: 4px; }
+.space .warning summary { display: flex; align-items: center; gap: 8px; width: fit-content; border-radius: 4px; }
+.space .warning summary:hover { text-decoration: underline; }
+.space .warning ul { max-height: 160px; overflow-y: auto; margin-top: 8px; padding-inline-start: 24px; color: var(--muted); user-select: text; overflow-wrap: anywhere; }
 .space .quiet { margin-top: 12px; }
 .spikes { display: flex; align-items: flex-end; height: clamp(120px, 28vh, 220px); margin: 20px -28px 8px; padding-inline: 28px; border-bottom: 1px solid var(--line); }
 .spike { flex: 1; height: 100%; display: flex; align-items: flex-end; margin-inline: -1.2%; max-width: 168px; }

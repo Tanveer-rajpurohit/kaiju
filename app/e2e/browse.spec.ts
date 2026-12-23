@@ -52,3 +52,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+test('recent folders leave out the ones only passed through', async ({ kaiju, page }) => {
+  await kaiju.open('Documents')
+  await kaiju.item('Trips').dblclick()
+  await expect(kaiju.item('Lisbon.txt')).toBeVisible()
+  await page.waitForTimeout(3_200)
+  await kaiju.place('Home').click()
+  await expect(page.locator('.recent .name')).toHaveText(['Trips'])
+})
