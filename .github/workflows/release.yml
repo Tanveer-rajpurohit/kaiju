@@ -66,7 +66,7 @@ jobs:
       - name: Collect the installers
         run: |
           mkdir out
-          find target -path '*/release/bundle/*' -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} out/ \;
+          find target -path '*/release/bundle/*' -type f -name 'Kaiju*' \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} out/ \;
           ls -l out
       - name: Install it, start it and see that it stays open
         run: |
