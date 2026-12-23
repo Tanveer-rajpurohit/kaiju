@@ -7,5 +7,7 @@ pub mod listing;
 pub mod natural;
 pub mod ops;
 pub mod pathcode;
+pub mod preview;
+pub mod projects;
 pub mod search;
 pub mod space;
