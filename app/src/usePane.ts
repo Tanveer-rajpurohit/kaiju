@@ -4,9 +4,13 @@ import { api, asFailure, type Failure, type Folder, type Order, type Row } from 
 const PAGE = 200
 const NONE: ReadonlySet<string> = new Set()
 
+export interface History { paths: string[]; at: number }
+/** Kaiju's own pages live in the history too, so back and forward work between them and folders. */
+export const PAGES = { home: 'kaiju:home', space: 'kaiju:space', projects: 'kaiju:projects', apps: 'kaiju:apps' }
+export const isPage = (path: string | null) => !!path?.startsWith('kaiju:')
+
 /** One open folder: where it is, its rows, its history and what is selected. */
-export function usePane(id: string, start: string | null, hidden: boolean, order: Order) {
-  const [history, setHistory] = useState<{ paths: string[]; at: number }>({ paths: [], at: -1 })
+export function usePane(id: string, history: History, setHistory: (change: (old: History) => History) => void, hidden: boolean, order: Order) {
   const [folder, setFolder] = useState<Folder | null>(null)
   const [problem, setProblem] = useState<Failure | null>(null)
   const [loading, setLoading] = useState(false)
@@ -20,10 +24,6 @@ export function usePane(id: string, start: string | null, hidden: boolean, order
   const anchor = useRef(-1)
   const reveal = useRef<string | null>(null)
   const path = history.paths[history.at] ?? null
-
-  useEffect(() => {
-    if (start && history.at < 0) setHistory({ paths: [start], at: 0 })
-  }, [start, history.at])
 
   const load = useCallback(async (target: string, keep: boolean) => {
     const mine = ++turn.current
@@ -52,6 +52,7 @@ export function usePane(id: string, start: string | null, hidden: boolean, order
         const all = opened.total > PAGE ? await api.paths(id, 0, opened.total) : opened.rows.map((row) => row.path)
         if (!current()) return
         setActive(all.indexOf(wanted))
+        if (all.includes(wanted)) setSelected((old) => (old.has(wanted) ? old : new Set([wanted])))
         anchor.current = all.indexOf(wanted)
       }
     } catch (error) {
@@ -67,7 +68,17 @@ export function usePane(id: string, start: string | null, hidden: boolean, order
 
   const lastPath = useRef<string | null>(null)
   useEffect(() => {
-    if (!path) return
+    if (!path || isPage(path)) {
+      turn.current++
+      lastPath.current = path
+      setFolder(null)
+      setProblem(null)
+      setLoading(false)
+      setSelected(NONE)
+      setResults(null)
+      setActive(-1)
+      return
+    }
     const same = lastPath.current === path
     lastPath.current = path
     if (!same) {
@@ -119,13 +130,19 @@ export function usePane(id: string, start: string | null, hidden: boolean, order
     })
   }
 
-  const go = (to: string) => {
-    if (to === path) return setResults(null)
+  /** Opens a folder, with one of its items selected when `select` is given. */
+  const go = (to: string, select?: string) => {
+    reveal.current = select ?? null
+    if (to === path) {
+      setResults(null)
+      if (select) void load(to, true)
+      return
+    }
     setHistory(({ paths, at }) => ({ paths: [...paths.slice(0, at + 1), to], at: at + 1 }))
   }
 
-  const search = async (words: string) => {
-    if (!path) return null
+  const search = async (words: string, where = path) => {
+    if (!path || !where || isPage(where)) return null
     if (!words.trim()) {
       setResults(null)
       void api.cancel('search')
@@ -135,7 +152,6 @@ export function usePane(id: string, start: string | null, hidden: boolean, order
     setSelected(NONE)
     setActive(-1)
     setResults([])
-    const where = path
     const mine = ++searches.current
     const summary = await api.search(where, words, hidden, (rows) => {
       if (mine !== searches.current) return
@@ -147,7 +163,7 @@ export function usePane(id: string, start: string | null, hidden: boolean, order
   const searches = useRef(0)
 
   return {
-    path, folder, problem, loading, selected, active, total, results, rowAt, need, pick, go, search,
+    id, path, folder, problem, loading, selected, active, total, results, rowAt, need, pick, go, search,
     canBack: history.at > 0,
     canForward: history.at < history.paths.length - 1,
     back: () => setHistory((h) => ({ ...h, at: Math.max(0, h.at - 1) })),
