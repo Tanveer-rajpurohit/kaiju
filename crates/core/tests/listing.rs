@@ -134,6 +134,12 @@ fn huge_folder_gives_first_rows_in_time() {
         assert_eq!(count, 100_000);
         start.elapsed()
     };
+    let names_only = |folder: &Path| {
+        let start = Instant::now();
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 100_000);
+        start.elapsed()
+    };
+    println!("names alone: {:?}, {:?}", names_only(&dir), names_only(&dir));
     println!("system calls alone: {:?}, {:?}", read_only(&dir), read_only(&dir));
     let mut times: Vec<Duration> = (0..7)
         .map(|_| {

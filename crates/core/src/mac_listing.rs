@@ -154,3 +154,55 @@ impl Fields<'_> {
         Some(u64::from_ne_bytes(*first))
     }
 }
+
+#[cfg(test)]
+mod probe {
+    #[test]
+    #[ignore = "temporary measurement"]
+    fn huge_phases() {
+        use super::*;
+        use std::time::Instant;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/huge");
+        println!("processors {:?}", std::thread::available_parallelism());
+        for _ in 0..4 {
+            let start = Instant::now();
+            let mut entries = Vec::new();
+            each(&dir, &AtomicBool::new(false), |entry| entries.push(entry.unwrap())).unwrap();
+            let all = start.elapsed();
+            let start = Instant::now();
+            let open = File::open(&dir).unwrap();
+            let mut buffer = vec![0u8; 256 * 1024];
+            let mut calls = 0;
+            for common in [RETURNED | ERROR | NAME | TYPE | MODIFIED | FLAGS] {
+                let mut wanted = Wanted {
+                    count: 5,
+                    reserved: 0,
+                    common,
+                    volume: 0,
+                    folder: 0,
+                    file: FILE_LENGTH,
+                    fork: 0,
+                };
+                while unsafe {
+                    getattrlistbulk(
+                        open.as_raw_fd(),
+                        &mut wanted,
+                        buffer.as_mut_ptr().cast(),
+                        buffer.len(),
+                        0,
+                    )
+                } > 0
+                {
+                    calls += 1;
+                }
+            }
+            let raw = start.elapsed();
+            let start = Instant::now();
+            entries.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+            println!(
+                "bulk with entries {all:?}, bulk calls alone {raw:?} in {calls} calls, plain sort {:?}",
+                start.elapsed()
+            );
+        }
+    }
+}

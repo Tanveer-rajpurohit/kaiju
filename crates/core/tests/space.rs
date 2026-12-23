@@ -56,7 +56,7 @@ fn a_folder_it_cannot_open_is_listed() {
     let dir = tempfile::tempdir().unwrap();
     let secret = dir.path().join("secret");
     fs::create_dir(&secret).unwrap();
-    fs::set_permissions(&secret, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
     let found = scan(dir.path(), &Progress::default()).unwrap();
     fs::set_permissions(&secret, fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(found.unreadable, [secret]);
