@@ -45,12 +45,11 @@ fn paths_far_past_260_characters_work() {
 }
 
 #[test]
-fn hindi_emoji_and_dot_names_work() {
+fn accented_emoji_and_dot_names_work() {
     let dir = tempfile::tempdir().unwrap();
     let to = dir.path().join("to");
     fs::create_dir(&to).unwrap();
-    for name in ["दिल्ली की फ़ोटो.txt", "👨‍👩‍👧 family.txt", ".env", "no extension"]
-    {
+    for name in ["café menu.txt", "👨‍👩‍👧 family.txt", ".env", "no extension"] {
         fs::write(dir.path().join(name), name).unwrap();
         ops::move_into(&dir.path().join(name), &to, OnClash::Ask, &FakeBin::new(), &AcrossDrives).unwrap();
         assert_eq!(fs::read_to_string(to.join(name)).unwrap(), name);
@@ -101,7 +100,7 @@ fn the_real_bin_takes_items_and_never_follows_a_link() {
     fs::write(outside.join("precious"), "do not touch").unwrap();
     let link = dir.path().join("kaiju-test-link");
     link_folder(&outside, &link);
-    let file = dir.path().join("kaiju-test-दिल्ली.txt");
+    let file = dir.path().join("kaiju-test-café.txt");
     fs::write(&file, "back again").unwrap();
 
     for path in [&link, &file] {

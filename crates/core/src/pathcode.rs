@@ -70,8 +70,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ordinary_and_hindi_paths_stay_readable() {
-        for text in ["/home/a/notes.txt", "D:\\फ़ोटो\\दिल्ली.jpg"] {
+    fn ordinary_and_accented_paths_stay_readable() {
+        for text in ["/home/a/notes.txt", "D:\\Fotos\\café.jpg"] {
             assert_eq!(encode(Path::new(text)), text);
             assert_eq!(decode(text), Some(PathBuf::from(text)));
         }

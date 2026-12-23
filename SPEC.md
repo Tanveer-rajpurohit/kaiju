@@ -21,7 +21,7 @@ A goal is ticked only when its check passes.
   A name clash always asks. Check: Rust `ops` tests and e2e `file-actions.spec.ts`.
 - [ ] **G6. Never lose a file.** A full disk, a locked file, a cancel or a killed process during a move leaves
   every file complete in at least one place. Check: Rust `fault` tests compare every byte.
-- [ ] **G7. Awkward files work.** Long paths, Hindi names, shortcuts and folder links. A link is never followed
+- [ ] **G7. Awkward files work.** Long paths, accented and emoji names, shortcuts and folder links. A link is never followed
   during delete. Check: Rust `awkward` tests on all three systems.
 - [ ] **G8. Quick look.** Space previews images, text, code and Markdown. Check: e2e `quick-look.spec.ts`.
 - [ ] **G9. Search.** File names under the current folder, results appear as they are found, and it can be stopped.

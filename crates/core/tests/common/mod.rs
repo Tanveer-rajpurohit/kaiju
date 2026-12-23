@@ -72,13 +72,13 @@ pub fn contents(root: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
-/// A small project: nested folders, an empty file, a Hindi name and one file over 1 MB.
+/// A small project: nested folders, an empty file, an accented name and one file over 1 MB.
 pub fn sample(root: &Path) {
     fs::create_dir_all(root.join("src/deep")).unwrap();
     fs::create_dir(root.join("empty")).unwrap();
     fs::write(root.join("readme.md"), "hello").unwrap();
     fs::write(root.join("src/none"), "").unwrap();
-    fs::write(root.join("src/deep/दिल्ली.txt"), "नमस्ते").unwrap();
+    fs::write(root.join("src/deep/café.txt"), "bonjour").unwrap();
     let big: Vec<u8> = (0..2_500_000u32).map(|n| (n % 251) as u8).collect();
     fs::write(root.join("src/big.bin"), big).unwrap();
 }

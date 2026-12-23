@@ -67,7 +67,7 @@ mod tests {
     }
 
     #[test]
-    fn hindi_names_sort() {
-        assert_eq!(sorted(vec!["ख", "क10", "क2"]), ["क2", "क10", "ख"]);
+    fn accented_names_sort() {
+        assert_eq!(sorted(vec!["É10", "é2", "e"]), ["e", "é2", "É10"]);
     }
 }

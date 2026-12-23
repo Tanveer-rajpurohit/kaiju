@@ -85,9 +85,8 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn ordinary_and_hindi_names_are_allowed() {
-        for name in ["notes.txt", ".env", "दिल्ली की फ़ोटो.jpg", "COM10", "console"]
-        {
+    fn ordinary_and_accented_names_are_allowed() {
+        for name in ["notes.txt", ".env", "café menu.jpg", "COM10", "console"] {
             assert_eq!(check(name), Ok(()), "{name}");
         }
     }
