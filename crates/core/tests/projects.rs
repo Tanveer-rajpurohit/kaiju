@@ -77,8 +77,10 @@ fn a_hostile_git_folder_runs_nothing_and_cannot_point_outside() {
 
     let remote = dir.path().join("remote");
     fs::create_dir(&remote).unwrap();
-    fs::write(remote.join(".git"), "gitdir: //example.invalid/share").unwrap();
-    assert_eq!(inspect(&remote), None);
+    for start in ["//", r"\\", r"/\", r"\/"] {
+        fs::write(remote.join(".git"), format!("gitdir: {start}example.invalid/share")).unwrap();
+        assert_eq!(inspect(&remote), None, "{start}");
+    }
 }
 
 fn replace(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {

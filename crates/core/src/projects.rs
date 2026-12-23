@@ -16,7 +16,8 @@ pub struct Project {
     pub language: Option<&'static str>,
     /// The branch, or the short commit when no branch is checked out.
     pub branch: Option<String>,
-    /// Files that differ from what Git last recorded. New files are not counted.
+    /// Files edited since they were last added to Git. New and staged files are not counted, because
+    /// that needs Git's object store.
     /// `None` when there is no Git index that can be read.
     pub edited: Option<usize>,
     /// Milliseconds since 1970.
@@ -44,13 +45,15 @@ const MARKERS: &[(&str, &str)] = &[
 ];
 
 pub fn inspect(folder: &Path) -> Option<Project> {
-    let language = MARKERS.iter().find(|(file, _)| folder.join(file).is_file()).map(|(_, name)| *name);
+    // Links are not followed, because one can lead to another computer.
+    let is_file = |path: PathBuf| fs::symlink_metadata(path).is_ok_and(|about| about.is_file());
+    let language = MARKERS.iter().find(|(file, _)| is_file(folder.join(file))).map(|(_, name)| *name);
     let git = git_folder(folder);
     if language.is_none() && git.is_none() {
         return None;
     }
     let modified = |path: &Path| {
-        let time = fs::metadata(path).and_then(|about| about.modified()).ok()?;
+        let time = fs::symlink_metadata(path).and_then(|about| about.modified()).ok()?;
         i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
     };
     let touched = [Some(folder.to_path_buf()), git.as_ref().map(|git| git.join("index"))];
@@ -124,7 +127,8 @@ fn git_folder(folder: &Path) -> Option<PathBuf> {
     let text = String::from_utf8(read_small(&git, 4096)?).ok()?;
     let target = text.strip_prefix("gitdir:")?.trim();
     // A path on another computer would make Windows send that computer the user's sign-in.
-    if target.starts_with(r"\\") || target.starts_with("//") {
+    // Windows also reads `/\` as the start of one.
+    if target.replace('/', r"\").starts_with(r"\\") {
         return None;
     }
     let target = folder.join(target);
