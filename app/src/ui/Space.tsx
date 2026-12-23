@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, asFailure, type Importance, type Measured, type Places, type SpaceItem } from '../api'
 import { count, size } from '../format'
 import { Dialog } from './Dialog'
-import { FileArt, Icon } from './icons'
+import { FileArt } from './FileArt'
+import { Icon } from './icons'
 
 const LABELS: Record<Importance, string> = { safeToClear: 'Safe to clear', yourChoice: 'Your choice', keep: 'Keep' }
 const SPIKES = 12
 
-export function Space({ places, onOpen, onNotice }: { places: Places; onOpen: (path: string) => void; onNotice: (text: string) => void }) {
+export function Space({ places, start, onOpen, onNotice }: { places: Places; start: { path: string; name: string } | null; onOpen: (path: string) => void; onNotice: (text: string) => void }) {
   const [root, setRoot] = useState<string | null>(null)
   const [counting, setCounting] = useState<{ files: number; bytes: number } | null>(null)
   const [at, setAt] = useState<Measured | null>(null)
@@ -44,6 +45,8 @@ export function Space({ places, onOpen, onNotice }: { places: Places; onOpen: (p
     }
   }, [])
 
+  useEffect(() => { if (start) void scan(start.path, start.name) }, [start, scan])
+
   const look = async (path: string, name: string) => {
     const inside = await api.children(path)
     if (!inside) return
@@ -68,8 +71,8 @@ export function Space({ places, onOpen, onNotice }: { places: Places; onOpen: (p
   if (!root) {
     return (
       <section className="space start" aria-label="What takes space">
-        <h1>What takes space?</h1>
-        <p>Pick a place. Kaiju measures every folder in it, hidden ones too, and changes nothing.</p>
+        <h2>Find out what fills your disk</h2>
+        <p>Choose a place to measure. Hidden folders count too, and nothing is changed.</p>
         <ul>
           {[{ name: 'Home folder', path: places.home, note: 'Your files and app data' },
             ...places.drives.map((drive) => ({ name: drive.name, path: drive.path, note: `${size(drive.total - drive.free)} used of ${size(drive.total)}` }))]
@@ -88,7 +91,7 @@ export function Space({ places, onOpen, onNotice }: { places: Places; onOpen: (p
   if (counting || problem) {
     return (
       <section className="space start" aria-label="What takes space">
-        <h1>{problem ? 'This place could not be measured' : 'Measuring'}</h1>
+        <h2>{problem ? 'This place could not be measured' : 'Measuring'}</h2>
         <p role="status">{problem ?? `${count(counting!.files, 'file')}, ${size(counting!.bytes)} so far`}</p>
         <button className="button" onClick={() => (problem ? setRoot(null) : void api.cancel('scan'))}>{problem ? 'Back' : 'Stop'}</button>
       </section>
@@ -108,7 +111,7 @@ export function Space({ places, onOpen, onNotice }: { places: Places; onOpen: (p
         </nav>
         <button className="button" onClick={() => setRoot(null)}>Measure another place</button>
       </header>
-      <h1><strong>{size(at.size)}</strong> in {count(at.files, 'file')}</h1>
+      <h2 className="total"><strong>{size(at.size)}</strong> in {count(at.files, 'file')}</h2>
       {at.unreadable > 0 && (
         <p className="warning"><Icon name="warning" />{count(at.unreadable, 'place')} could not be opened, so the real total is higher.</p>
       )}
@@ -127,7 +130,7 @@ export function Space({ places, onOpen, onNotice }: { places: Places; onOpen: (p
         <ol>
           {at.items.map((item) => (
             <li key={item.path}>
-              <FileArt row={{ name: item.name, kind: item.isFolder ? 'folder' : 'file' }} />
+              <FileArt row={{ name: item.name, kind: item.isFolder ? 'folder' : 'file' }} small />
               <div className="what">
                 {item.isFolder ? <button className="link" onClick={() => void look(item.path, item.name)}>{item.name}</button> : <span>{item.name}</span>}
                 <small>{item.reason}</small>
