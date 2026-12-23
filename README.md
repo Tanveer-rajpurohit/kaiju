@@ -3,8 +3,24 @@
 A file explorer for Windows, Linux and macOS, written in Rust. It feels like Finder, understands code projects,
 and shows what is eating your disk.
 
-**Status:** in progress. Browsing, search, file actions with undo, and the space view work. [SPEC.md](SPEC.md) shows
-what is left.
+![A folder in icon view with the details panel open](docs/images/files.png)
+
+## What it does
+
+- **Four views:** icons, list, columns and gallery. Each folder remembers its own.
+- **Tabs and two panes,** with drag and drop between them.
+- **Quick look:** press Space to see a photo, text, code or Markdown.
+- **Search that says where:** each result shows its folder below its name.
+- **What takes space:** folders and apps by size, hidden data included, marked safe to clear, your choice or keep.
+- **Projects:** language, Git branch, edited files and size, and one click to your editor or terminal.
+- **Five themes,** and real icons for your apps.
+- **Careful with files:** deleting goes to the bin, a name clash always asks, and moves can be undone.
+
+| Search | Apps |
+|---|---|
+| ![Search results with their locations](docs/images/search.png) | ![Apps by size with their hidden data](docs/images/apps.png) |
+
+**Status:** version 0.1. [SPEC.md](SPEC.md) shows each goal and how it is checked.
 
 ## Try it
 
