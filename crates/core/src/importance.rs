@@ -105,13 +105,23 @@ pub fn label(path: &Path, places: &Places) -> Label {
     if is_named(path, "target") && path.with_file_name("Cargo.toml").is_file() {
         return say(YourChoice, "Build output of a Rust project. The next build makes it again.");
     }
-    if places.app_data.iter().any(|root| inside_or_same(path, root)) {
+    if places.app_data.iter().any(|root| inside_or_same(root, path)) {
+        return say(Keep, "Holds the data of many apps. Open it to see each one.");
+    }
+    if places.app_data.iter().any(|root| inside_or_same(path, root)) || is_hidden_in_home(path, places) {
         return say(
             YourChoice,
             "Settings and data of an app. Removing it can sign you out or lose settings.",
         );
     }
     say(YourChoice, "Your own files.")
+}
+
+/// Tools keep their data in folders such as `.vscode` in the home folder.
+fn is_hidden_in_home(path: &Path, places: &Places) -> bool {
+    let inner = path.strip_prefix(&places.home).ok().and_then(|inner| inner.components().next());
+    !places.home.as_os_str().is_empty()
+        && inner.is_some_and(|first| first.as_os_str().to_string_lossy().starts_with('.'))
 }
 
 fn is_named(path: &Path, name: &str) -> bool {

@@ -126,3 +126,21 @@ fn an_unknown_home_makes_nothing_safe() {
     let label = label(&root.join(".npm/_cacache"), &Places::default());
     assert_ne!(label.importance, Importance::SafeToClear);
 }
+
+#[test]
+fn folders_that_hold_app_data_are_never_called_your_own_files() {
+    let home = std::env::temp_dir().join("someone");
+    let roots = [home.join("AppData").join("Local"), home.join("AppData").join("Roaming")];
+    let places = Places { home: home.clone(), app_data: roots.to_vec(), ..Places::default() };
+
+    // Removing one of these would break every app at once.
+    for folder in [home.join("AppData"), roots[0].clone(), roots[1].clone()] {
+        assert_eq!(label(&folder, &places).importance, Importance::Keep, "{folder:?}");
+    }
+    for folder in [roots[0].join("Some App"), home.join(".vscode"), home.join(".vscode").join("extensions")] {
+        let label = label(&folder, &places);
+        assert_eq!(label.importance, Importance::YourChoice, "{folder:?}");
+        assert!(label.reason.contains("lose settings"), "{folder:?}: {}", label.reason);
+    }
+    assert_eq!(label(&home.join("Holiday"), &places).reason, "Your own files.");
+}
