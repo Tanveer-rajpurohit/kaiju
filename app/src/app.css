@@ -341,7 +341,7 @@ input[type='radio'], input[type='checkbox'] { accent-color: var(--accent); }
 .key span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-inline-end: 6px; background: var(--part); }
 .app-part { --part: var(--choice); }
 .data-part { --part: #e08a2e; }
-.apps ol li { display: grid; grid-template-columns: 36px minmax(0, 1fr) 96px 68px; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.apps ol li { display: grid; grid-template-columns: 36px minmax(0, 1fr) 96px 96px 68px; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .apps .art { width: 36px; height: 36px; }
 .apps small { font-size: 12px; color: var(--muted); }
 .apps .number { display: grid; }
@@ -416,6 +416,8 @@ input[type='radio'], input[type='checkbox'] { accent-color: var(--accent); }
   .status span { flex: 1; }
   .space ol li { grid-template-columns: 24px minmax(0, 1fr) 72px 68px; }
   .space .label { display: none; }
+  .apps ol li { grid-template-columns: 36px minmax(0, 1fr) 96px 68px; }
+  .apps .label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation-duration: 1ms !important; animation-delay: 0s !important; }

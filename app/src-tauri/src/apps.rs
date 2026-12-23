@@ -1,6 +1,7 @@
 //! Installed apps and the space each one really takes, its hidden data included.
 
 use crate::state::{work, App, Failure};
+use kaiju_core::importance::{label_app, Label};
 use kaiju_core::pathcode;
 use kaiju_core::space::{self, Progress};
 use serde::Serialize;
@@ -32,6 +33,8 @@ pub struct Row {
     data_path: Option<String>,
     /// True when `size` is only the installer's own number.
     guessed: bool,
+    #[serde(flatten)]
+    label: Label,
 }
 
 /// Sends each app as soon as it is measured.
@@ -59,6 +62,7 @@ pub async fn apps(app: AppHandle, found: Channel<Row>) -> Result<(), Failure> {
                 data_path: data.as_deref().map(pathcode::encode),
                 path: folder.as_deref().map(pathcode::encode),
                 icon: one.icon.as_deref().map(pathcode::encode),
+                label: label_app(&one.name),
                 name: one.name,
                 maker: one.maker,
             });

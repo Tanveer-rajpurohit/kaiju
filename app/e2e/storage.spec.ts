@@ -43,6 +43,8 @@ test('installed apps show their hidden data', async ({ kaiju, page }) => {
   await expect(rows.nth(0)).toContainText('Movie Maker')
   await expect(rows.nth(0)).toContainText('5.4 GB')
   await expect(rows.nth(0)).toContainText('3 GB hidden')
+  await expect(rows.nth(0)).toContainText('Your choice')
+  await expect(rows.filter({ hasText: 'Video Runtime' })).toContainText('Keep')
   await page.getByRole('button', { name: 'Remove apps' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-opened', 'manage apps')
 })

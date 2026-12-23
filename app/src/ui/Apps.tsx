@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, asFailure, type InstalledApp } from '../api'
 import { count, size } from '../format'
 import { Picture } from './Picture'
+import { LABELS } from './Space'
 
 const total = (app: InstalledApp) => app.size + app.data
 
@@ -33,12 +34,13 @@ export function Apps({ onOpen, onNotice }: { onOpen: (path: string) => void; onN
             <Picture row={app.icon ? { path: app.icon, name: app.icon, kind: 'file' } : { path: app.name, name: 'app.app', kind: 'file' }} size={36} />
             <div className="what">
               <strong className="name">{app.name}</strong>
-              <small>{app.maker}{app.guessed && `${app.maker && ', '}size given by its installer`}</small>
+              <small>{[app.maker, app.importance === 'keep' && app.reason, app.guessed && 'Size given by its installer.'].filter(Boolean).join('. ')}</small>
               <span className="bar" aria-hidden="true">
                 <i className="app-part" style={{ width: `${(app.size / largest) * 100}%` }} />
-                <i className="data-part" style={{ width: `${(app.data / largest) * 100}%` }} />
+                {app.data > 0 && <i className="data-part" style={{ width: `${(app.data / largest) * 100}%` }} />}
               </span>
             </div>
+            <span className={`label ${app.importance}`} title={app.reason}>{LABELS[app.importance]}</span>
             <span className="number"><strong>{total(app) ? size(total(app)) : 'Unknown'}</strong>{app.data > 0 && <small>{size(app.data)} hidden</small>}</span>
             <button className="button" disabled={!app.path} aria-label={`Show the folder of ${app.name}`} onClick={() => app.path && onOpen(app.path)}>Show</button>
           </li>

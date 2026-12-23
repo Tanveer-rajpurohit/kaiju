@@ -145,8 +145,9 @@ export const fakeApi: Api = {
     document.documentElement.dataset.opened = `${tool} ${folder}`
   },
   async apps(onFound) {
-    onFound({ name: 'Notes', maker: 'Small Studio', path: '/System', icon: null, size: 90 * MB, data: 12 * MB, data_path: HOME, guessed: false })
-    onFound({ name: 'Movie Maker', maker: 'Big Studio', path: '/System', icon: null, size: 2_400 * MB, data: 3_100 * MB, data_path: HOME, guessed: false })
+    onFound({ name: 'Notes', maker: 'Small Studio', path: '/System', icon: null, size: 90 * MB, data: 12 * MB, data_path: HOME, guessed: false, importance: 'yourChoice', reason: 'An app. Remove it if you no longer use it.' })
+    onFound({ name: 'Video Runtime', maker: 'Big Studio', path: '/System', icon: null, size: 40 * MB, data: 0, data_path: null, guessed: false, importance: 'keep', reason: 'Other apps or your hardware need it.' })
+    onFound({ name: 'Movie Maker', maker: 'Big Studio', path: '/System', icon: null, size: 2_400 * MB, data: 3_100 * MB, data_path: HOME, guessed: false, importance: 'yourChoice', reason: 'An app. Remove it if you no longer use it.' })
   },
   async manageApps() {
     document.documentElement.dataset.opened = 'manage apps'

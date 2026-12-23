@@ -144,3 +144,19 @@ fn folders_that_hold_app_data_are_never_called_your_own_files() {
     }
     assert_eq!(label(&home.join("Holiday"), &places).reason, "Your own files.");
 }
+
+#[test]
+fn shared_parts_are_kept_and_apps_are_a_choice() {
+    use kaiju_core::importance::label_app;
+    for part in [
+        "Microsoft Visual C++ 2022 Redistributable (x64)",
+        "Microsoft Edge WebView2 Runtime",
+        "Microsoft .NET SDK 9.0",
+        "NVIDIA Graphics Driver 580.10",
+    ] {
+        assert_eq!(label_app(part).importance, Importance::Keep, "{part}");
+    }
+    for app in ["Paint.NET", "Firefox", "VLC media player"] {
+        assert_eq!(label_app(app).importance, Importance::YourChoice, "{app}");
+    }
+}

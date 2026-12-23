@@ -64,6 +64,16 @@ const SYSTEM_FILES: &[(&str, &str)] = &[
     ("$Recycle.Bin", "Your Recycle Bin. Empty it to get this space back."),
 ];
 
+/// Parts that other apps or the hardware rely on. Everything else is the person's own choice.
+pub fn label_app(name: &str) -> Label {
+    let name = name.to_lowercase();
+    let shared = ["redistributable", "runtime", "webview2", "driver"];
+    if name.starts_with("microsoft .net") || shared.iter().any(|word| name.contains(word)) {
+        return Label { importance: Importance::Keep, reason: "Other apps or your hardware need it." };
+    }
+    Label { importance: Importance::YourChoice, reason: "An app. Remove it if you no longer use it." }
+}
+
 pub fn label(path: &Path, places: &Places) -> Label {
     use Importance::{Keep, SafeToClear, YourChoice};
     let say = |importance, reason| Label { importance, reason };

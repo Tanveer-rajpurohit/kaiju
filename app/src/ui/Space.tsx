@@ -5,7 +5,7 @@ import { Dialog } from './Dialog'
 import { FileArt } from './FileArt'
 import { Icon } from './icons'
 
-const LABELS: Record<Importance, string> = { safeToClear: 'Safe to clear', yourChoice: 'Your choice', keep: 'Keep' }
+export const LABELS: Record<Importance, string> = { safeToClear: 'Safe to clear', yourChoice: 'Your choice', keep: 'Keep' }
 const SPIKES = 12
 
 export function Space({ places, start, onOpen, onNotice }: { places: Places; start: { path: string; name: string } | null; onOpen: (path: string) => void; onNotice: (text: string) => void }) {

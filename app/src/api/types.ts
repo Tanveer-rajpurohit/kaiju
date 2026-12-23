@@ -95,6 +95,8 @@ export interface InstalledApp {
   data: number
   data_path: string | null
   guessed: boolean
+  importance: Importance
+  reason: string
 }
 
 export interface Api {
