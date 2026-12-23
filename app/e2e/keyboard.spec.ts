@@ -1,0 +1,33 @@
+import { expect, test } from './kaiju'
+
+test('opens, selects and goes back without a mouse', async ({ kaiju, page }) => {
+  await expect(kaiju.item('Documents')).toBeVisible()
+  await kaiju.files.focus()
+  await page.keyboard.press('Home')
+  await expect(kaiju.item('Desktop')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('ArrowRight')
+  await expect(kaiju.item('Documents')).toHaveAttribute('aria-selected', 'true')
+  const id = await kaiju.item('Documents').getAttribute('id')
+  await expect(kaiju.files).toHaveAttribute('aria-activedescendant', id!)
+  await page.keyboard.press('Enter')
+  await expect(kaiju.item('Trips')).toBeVisible()
+  await kaiju.files.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(kaiju.item('Empty')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Shift+End')
+  await expect(kaiju.status).toContainText('5 of 5 items selected')
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(kaiju.item('Documents')).toBeVisible()
+})
+
+test('the menu works with arrow keys and gives focus back', async ({ kaiju, page }) => {
+  await kaiju.open('Documents')
+  await kaiju.item('notes.txt').click()
+  await page.keyboard.press('Shift+F10')
+  await expect(page.getByRole('menuitem', { name: 'Open' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(kaiju.files).toBeFocused()
+})
