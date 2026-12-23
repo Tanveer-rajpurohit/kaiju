@@ -6,4 +6,5 @@ playwright-report/
 app/src-tauri/gen/
 *.log
 .env*
+!.env.example
 .claude/
