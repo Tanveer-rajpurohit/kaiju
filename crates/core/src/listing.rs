@@ -1,0 +1,235 @@
+//! Reading one folder. The whole folder stays here, and the window asks only for visible rows.
+
+use crate::{natural, pathcode};
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, io};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Folder,
+    File,
+    /// A symlink or Windows junction to a folder.
+    FolderLink,
+    FileLink,
+    BrokenLink,
+}
+
+impl Kind {
+    pub fn opens_as_folder(self) -> bool {
+        matches!(self, Kind::Folder | Kind::FolderLink)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    /// The name as shown. See `raw_name` for the rare name that is not valid text.
+    pub name: String,
+    raw_name: Option<OsString>,
+    pub kind: Kind,
+    /// Unknown for folders until something measures them.
+    pub size: Option<u64>,
+    pub modified: Option<SystemTime>,
+    pub hidden: bool,
+    name_key: Box<[u8]>,
+}
+
+impl Entry {
+    /// The real name on disk, even when it cannot be shown exactly.
+    pub fn file_name(&self) -> &OsStr {
+        self.raw_name.as_deref().unwrap_or(OsStr::new(&self.name))
+    }
+
+    /// `None` for folders, so sorting by kind groups them together.
+    fn extension(&self) -> Option<String> {
+        let extension =
+            || Path::new(&self.name).extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        (!self.kind.opens_as_folder()).then(extension)
+    }
+}
+
+/// One entry in the form the window receives.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub path: String,
+    pub name: String,
+    pub kind: Kind,
+    pub size: Option<u64>,
+    /// Milliseconds since 1970.
+    pub modified: Option<i64>,
+    pub hidden: bool,
+}
+
+impl Row {
+    fn new(folder: &Path, entry: &Entry) -> Self {
+        Row {
+            path: pathcode::encode(&folder.join(entry.file_name())),
+            name: entry.name.clone(),
+            kind: entry.kind,
+            size: entry.size,
+            modified: entry.modified.map(millis),
+            hidden: entry.hidden,
+        }
+    }
+}
+
+fn millis(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => after.as_millis() as i64,
+        Err(before) => -(before.duration().as_millis() as i64),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SortBy {
+    Name,
+    Modified,
+    Size,
+    Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Order {
+    pub by: SortBy,
+    pub descending: bool,
+    pub folders_first: bool,
+}
+
+impl Default for Order {
+    fn default() -> Self {
+        Order { by: SortBy::Name, descending: false, folders_first: false }
+    }
+}
+
+#[derive(Debug)]
+pub struct Listing {
+    pub folder: PathBuf,
+    entries: Vec<Entry>,
+    /// Items the system would not describe. Shown as a count, never dropped silently.
+    pub unreadable: usize,
+}
+
+impl Listing {
+    /// Reads and sorts a folder. Returns `Interrupted` soon after `cancel` is set.
+    pub fn read(folder: &Path, show_hidden: bool, order: Order, cancel: &AtomicBool) -> io::Result<Self> {
+        let mut entries = Vec::new();
+        let mut unreadable = 0;
+        // Each item is described as it is read. On Windows an undescribed item is 600 bytes,
+        // so collecting them first to share between threads measured slower, not faster.
+        for item in fs::read_dir(folder)? {
+            if cancel.load(Relaxed) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            match item.and_then(|item| describe(&item)) {
+                Ok(entry) if entry.hidden && !show_hidden => {}
+                Ok(entry) => entries.push(entry),
+                // Deleted between being listed and being read.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => unreadable += 1,
+            }
+        }
+        let mut listing = Listing { folder: folder.to_path_buf(), entries, unreadable };
+        listing.sort(order);
+        Ok(listing)
+    }
+
+    pub fn sort(&mut self, order: Order) {
+        self.entries.sort_unstable_by(|a, b| compare(a, b, order));
+    }
+
+    pub fn path(&self, entry: &Entry) -> PathBuf {
+        self.folder.join(entry.file_name())
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Rows from `start`, at most `count`. Out of range gives fewer rows, not an error,
+    /// because the window can ask while a folder is shrinking.
+    pub fn rows(&self, start: usize, count: usize) -> Vec<Row> {
+        self.entries.iter().skip(start).take(count).map(|entry| Row::new(&self.folder, entry)).collect()
+    }
+}
+
+fn describe(item: &fs::DirEntry) -> io::Result<Entry> {
+    // Describes the link itself. On Windows this costs no extra disk access.
+    let meta = item.metadata()?;
+    let (name, raw_name) = match item.file_name().into_string() {
+        Ok(name) => (name, None),
+        Err(raw) => (raw.to_string_lossy().into_owned(), Some(raw)),
+    };
+    let kind = if is_link(&meta) {
+        match fs::metadata(item.path()) {
+            Ok(target) if target.is_dir() => Kind::FolderLink,
+            Ok(_) => Kind::FileLink,
+            Err(_) => Kind::BrokenLink,
+        }
+    } else if meta.is_dir() {
+        Kind::Folder
+    } else {
+        Kind::File
+    };
+    Ok(Entry {
+        name_key: natural::key(&name),
+        hidden: is_hidden(&name, &meta),
+        size: (kind == Kind::File).then_some(meta.len()),
+        modified: meta.modified().ok(),
+        name,
+        raw_name,
+        kind,
+    })
+}
+
+/// True for symlinks and Windows junctions, the things that must never be followed by accident.
+pub fn is_link(meta: &fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
+#[cfg(windows)]
+fn is_hidden(name: &str, meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN: u32 = 0x2;
+    name.starts_with('.') || meta.file_attributes() & HIDDEN != 0
+}
+
+#[cfg(target_os = "macos")]
+fn is_hidden(name: &str, meta: &fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const UF_HIDDEN: u32 = 0x8000;
+    name.starts_with('.') || meta.st_flags() & UF_HIDDEN != 0
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn is_hidden(name: &str, _meta: &fs::Metadata) -> bool {
+    name.starts_with('.')
+}
+
+fn compare(a: &Entry, b: &Entry, order: Order) -> Ordering {
+    if order.folders_first {
+        let groups = b.kind.opens_as_folder().cmp(&a.kind.opens_as_folder());
+        if groups != Ordering::Equal {
+            return groups;
+        }
+    }
+    let by_name = || natural::compare((&a.name_key, &a.name), (&b.name_key, &b.name));
+    let result = match order.by {
+        SortBy::Name => by_name(),
+        SortBy::Modified => a.modified.cmp(&b.modified).then_with(by_name),
+        SortBy::Size => a.size.cmp(&b.size).then_with(by_name),
+        SortBy::Kind => a.extension().cmp(&b.extension()).then_with(by_name),
+    };
+    if order.descending {
+        result.reverse()
+    } else {
+        result
+    }
+}
