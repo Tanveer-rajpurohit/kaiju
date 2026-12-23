@@ -24,6 +24,25 @@ fn lists_files_and_folders_with_their_details() {
     assert!(rows[0].modified.unwrap() > 1_600_000_000_000);
 }
 
+/// macOS takes its details from a different call, so check them against the usual one.
+#[test]
+fn details_match_what_the_system_says_for_each_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for n in 0..1_500 {
+        fs::write(dir.path().join(format!("{n}{}", " long name".repeat(n % 20))), vec![0; n]).unwrap();
+    }
+    fs::write(dir.path().join("café 👨‍👩‍👧"), "abc").unwrap();
+    fs::create_dir(dir.path().join("folder")).unwrap();
+    let listing = read(dir.path(), true, Order::default());
+    assert_eq!(listing.entries().len(), 1_502);
+    for entry in listing.entries() {
+        let meta = listing.path(entry).symlink_metadata().unwrap();
+        assert_eq!(entry.size, meta.is_file().then_some(meta.len()), "{}", entry.name);
+        assert_eq!(entry.modified, meta.modified().ok(), "{}", entry.name);
+        assert_eq!(entry.kind == Kind::Folder, meta.is_dir(), "{}", entry.name);
+    }
+}
+
 #[test]
 fn hidden_files_appear_only_when_asked() {
     let dir = tempfile::tempdir().unwrap();

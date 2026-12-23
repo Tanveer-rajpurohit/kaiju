@@ -21,6 +21,14 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub(crate) fn of_link(path: &Path) -> Self {
+        match fs::metadata(path) {
+            Ok(target) if target.is_dir() => Kind::FolderLink,
+            Ok(_) => Kind::FileLink,
+            Err(_) => Kind::BrokenLink,
+        }
+    }
+
     pub fn opens_as_folder(self) -> bool {
         matches!(self, Kind::Folder | Kind::FolderLink)
     }
@@ -43,30 +51,31 @@ impl Entry {
     pub(crate) fn describe(item: &fs::DirEntry) -> io::Result<Self> {
         // Describes the link itself. On Windows this costs no extra disk access.
         let meta = item.metadata()?;
-        let (name, raw_name) = match item.file_name().into_string() {
-            Ok(name) => (name, None),
-            Err(raw) => (raw.to_string_lossy().into_owned(), Some(raw)),
-        };
         let kind = if is_link(&meta) {
-            match fs::metadata(item.path()) {
-                Ok(target) if target.is_dir() => Kind::FolderLink,
-                Ok(_) => Kind::FileLink,
-                Err(_) => Kind::BrokenLink,
-            }
+            Kind::of_link(&item.path())
         } else if meta.is_dir() {
             Kind::Folder
         } else {
             Kind::File
         };
-        Ok(Entry {
-            name_key: natural::key(&name),
-            hidden: is_hidden(&name, &meta),
-            size: (kind == Kind::File).then_some(meta.len()),
-            modified: meta.modified().ok(),
-            name,
-            raw_name,
-            kind,
-        })
+        let size = (kind == Kind::File).then_some(meta.len());
+        Ok(Entry::new(item.file_name(), kind, size, meta.modified().ok(), has_hidden_flag(&meta)))
+    }
+
+    /// `hidden_flag` is what the system says. A leading dot hides an item everywhere.
+    pub(crate) fn new(
+        file_name: OsString,
+        kind: Kind,
+        size: Option<u64>,
+        modified: Option<SystemTime>,
+        hidden_flag: bool,
+    ) -> Self {
+        let (name, raw_name) = match file_name.into_string() {
+            Ok(name) => (name, None),
+            Err(raw) => (raw.to_string_lossy().into_owned(), Some(raw)),
+        };
+        let hidden = hidden_flag || name.starts_with('.');
+        Entry { name_key: natural::key(&name), name, raw_name, kind, size, modified, hidden }
     }
 
     /// The real name on disk, even when it cannot be shown exactly.
@@ -149,7 +158,7 @@ pub struct Listing {
 impl Listing {
     /// Reads and sorts a folder. Returns `Interrupted` soon after `cancel` is set.
     pub fn read(folder: &Path, show_hidden: bool, order: Order, cancel: &AtomicBool) -> io::Result<Self> {
-        let found = gather_all(fs::read_dir(folder)?, show_hidden, cancel);
+        let found = gather_all(folder, show_hidden, cancel)?;
         if cancel.load(Relaxed) {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -199,23 +208,41 @@ impl Found {
 /// Windows hands over the details with each name. Collecting the 600-byte items first to
 /// share between threads measured slower than describing them one by one.
 #[cfg(windows)]
-fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Found {
+fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
     let mut found = Found::default();
-    for item in items.take_while(|_| !cancel.load(Relaxed)) {
+    for item in fs::read_dir(folder)?.take_while(|_| !cancel.load(Relaxed)) {
         found.add(item.and_then(|item| Entry::describe(&item)), show_hidden);
     }
-    found
+    Ok(found)
 }
 
-/// Other systems need one more call for each file, and that wait is most of the work, so
-/// several threads share it.
+/// macOS can describe hundreds of files in one call. One call per file measured 314 ms for
+/// 100,000 files even with several threads.
+#[cfg(target_os = "macos")]
+fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
+    let mut found = Found::default();
+    match crate::mac_listing::each(folder, cancel, |entry| found.add(entry, show_hidden)) {
+        // Some network drives do not offer the call.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+            gather_one_by_one(folder, show_hidden, cancel)
+        }
+        result => result.map(|()| found),
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
+    gather_one_by_one(folder, show_hidden, cancel)
+}
+
+/// One more call for each file. That wait is most of the work, so several threads share it.
 #[cfg(unix)]
-fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Found {
+fn gather_one_by_one(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
     /// Below this, starting threads costs more than it saves.
     const SMALLEST_PART: usize = 2_000;
     let mut found = Found::default();
     let mut readable = Vec::new();
-    for item in items.take_while(|_| !cancel.load(Relaxed)) {
+    for item in fs::read_dir(folder)?.take_while(|_| !cancel.load(Relaxed)) {
         match item {
             Ok(item) => readable.push(item),
             Err(_) => found.unreadable += 1,
@@ -238,7 +265,7 @@ fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Fou
             found.unreadable += part.unreadable;
         }
     });
-    found
+    Ok(found)
 }
 
 /// True for symlinks and Windows junctions, the things that must never be followed by accident.
@@ -247,22 +274,22 @@ pub fn is_link(meta: &fs::Metadata) -> bool {
 }
 
 #[cfg(windows)]
-fn is_hidden(name: &str, meta: &fs::Metadata) -> bool {
+fn has_hidden_flag(meta: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const HIDDEN: u32 = 0x2;
-    name.starts_with('.') || meta.file_attributes() & HIDDEN != 0
+    meta.file_attributes() & HIDDEN != 0
 }
 
 #[cfg(target_os = "macos")]
-fn is_hidden(name: &str, meta: &fs::Metadata) -> bool {
+fn has_hidden_flag(meta: &fs::Metadata) -> bool {
     use std::os::macos::fs::MetadataExt;
     const UF_HIDDEN: u32 = 0x8000;
-    name.starts_with('.') || meta.st_flags() & UF_HIDDEN != 0
+    meta.st_flags() & UF_HIDDEN != 0
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn is_hidden(name: &str, _meta: &fs::Metadata) -> bool {
-    name.starts_with('.')
+fn has_hidden_flag(_meta: &fs::Metadata) -> bool {
+    false
 }
 
 fn compare(a: &Entry, b: &Entry, order: Order) -> Ordering {
