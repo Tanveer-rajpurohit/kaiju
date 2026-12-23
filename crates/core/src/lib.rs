@@ -4,8 +4,6 @@ pub mod bin;
 pub mod cleanup;
 pub mod importance;
 pub mod listing;
-#[cfg(target_os = "macos")]
-mod mac_listing;
 pub mod natural;
 pub mod ops;
 pub mod pathcode;

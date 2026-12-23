@@ -92,7 +92,7 @@ impl Entry {
 }
 
 /// One entry in the form the window receives.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub path: String,
@@ -187,6 +187,54 @@ impl Listing {
     }
 }
 
+/// The top of a folder in name order, long before every file in it has been described. `None`
+/// for other orders, which need the details of every file first.
+///
+/// On macOS the names of 100,000 files take about 80 ms, but their details take over 200 ms
+/// inside the system. So the window shows these rows while [`Listing::read`] runs.
+pub fn first_rows(
+    folder: &Path,
+    show_hidden: bool,
+    order: Order,
+    count: usize,
+) -> io::Result<Option<Vec<Row>>> {
+    if order.by != SortBy::Name {
+        return Ok(None);
+    }
+    if cfg!(windows) {
+        // Windows gives the details along with the names, so reading everything is faster.
+        let everything = Listing::read(folder, show_hidden, order, &AtomicBool::new(false))?;
+        return Ok(Some(everything.rows(0, count)));
+    }
+    let mut names = Vec::new();
+    for item in fs::read_dir(folder)?.flatten() {
+        let name = item.file_name().to_string_lossy().into_owned();
+        if show_hidden || !name.starts_with('.') {
+            let in_first_group = order.folders_first && opens_as_folder(&item);
+            names.push((!in_first_group, natural::key(&name), name, item));
+        }
+    }
+    let by_name = |a: &(bool, Box<[u8]>, String, fs::DirEntry),
+                   b: &(bool, Box<[u8]>, String, fs::DirEntry)| {
+        let names = natural::compare((&a.1, &a.2), (&b.1, &b.2));
+        a.0.cmp(&b.0).then(if order.descending { names.reverse() } else { names })
+    };
+    names.sort_unstable_by(by_name);
+    let rows = names
+        .iter()
+        .filter_map(|(.., item)| Entry::describe(item).ok())
+        // Some items are hidden by a flag that only their details show.
+        .filter(|entry| show_hidden || !entry.hidden)
+        .take(count)
+        .map(|entry| Row::new(folder, &entry))
+        .collect();
+    Ok(Some(rows))
+}
+
+fn opens_as_folder(item: &fs::DirEntry) -> bool {
+    item.file_type().is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && item.path().is_dir()))
+}
+
 #[derive(Default)]
 struct Found {
     entries: Vec<Entry>,
@@ -216,28 +264,10 @@ fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Resu
     Ok(found)
 }
 
-/// macOS can describe hundreds of files in one call. One call per file measured 314 ms for
-/// 100,000 files even with several threads.
-#[cfg(target_os = "macos")]
-fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
-    let mut found = Found::default();
-    match crate::mac_listing::each(folder, cancel, |entry| found.add(entry, show_hidden)) {
-        // Some network drives do not offer the call.
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            gather_one_by_one(folder, show_hidden, cancel)
-        }
-        result => result.map(|()| found),
-    }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
-    gather_one_by_one(folder, show_hidden, cancel)
-}
-
-/// One more call for each file. That wait is most of the work, so several threads share it.
+/// Other systems need one more call for each file, and that wait is most of the work, so
+/// several threads share it.
 #[cfg(unix)]
-fn gather_one_by_one(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
+fn gather_all(folder: &Path, show_hidden: bool, cancel: &AtomicBool) -> io::Result<Found> {
     /// Below this, starting threads costs more than it saves.
     const SMALLEST_PART: usize = 2_000;
     let mut found = Found::default();

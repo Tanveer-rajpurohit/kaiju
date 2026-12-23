@@ -1,4 +1,4 @@
-use kaiju_core::listing::{Kind, Listing, Order, SortBy};
+use kaiju_core::listing::{first_rows, Kind, Listing, Order, SortBy};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -24,7 +24,6 @@ fn lists_files_and_folders_with_their_details() {
     assert!(rows[0].modified.unwrap() > 1_600_000_000_000);
 }
 
-/// macOS takes its details from a different call, so check them against the usual one.
 #[test]
 fn details_match_what_the_system_says_for_each_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -41,6 +40,30 @@ fn details_match_what_the_system_says_for_each_file() {
         assert_eq!(entry.modified, meta.modified().ok(), "{}", entry.name);
         assert_eq!(entry.kind == Kind::Folder, meta.is_dir(), "{}", entry.name);
     }
+}
+
+/// The window swaps one for the other, so any difference would make rows jump.
+#[test]
+fn first_rows_are_the_same_rows_the_full_listing_gives() {
+    let dir = tempfile::tempdir().unwrap();
+    for n in 0..60 {
+        fs::write(dir.path().join(format!("File {n}.txt")), vec![0; n]).unwrap();
+        fs::create_dir(dir.path().join(format!("folder {n}"))).unwrap();
+    }
+    fs::write(dir.path().join(".hidden"), "").unwrap();
+    for (hidden, descending, folders_first) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        let order = Order { by: SortBy::Name, descending, folders_first };
+        let first = first_rows(dir.path(), hidden, order, 80).unwrap().unwrap();
+        assert_eq!(first, read(dir.path(), hidden, order).rows(0, 80), "{hidden} {order:?}");
+    }
+    let by_size = Order { by: SortBy::Size, ..Order::default() };
+    assert!(first_rows(dir.path(), false, by_size, 80).unwrap().is_none());
 }
 
 #[test]
@@ -134,24 +157,27 @@ fn huge_folder_gives_first_rows_in_time() {
         assert_eq!(count, 100_000);
         start.elapsed()
     };
-    let names_only = |folder: &Path| {
-        let start = Instant::now();
-        assert_eq!(fs::read_dir(folder).unwrap().count(), 100_000);
-        start.elapsed()
-    };
-    println!("names alone: {:?}, {:?}", names_only(&dir), names_only(&dir));
     println!("system calls alone: {:?}, {:?}", read_only(&dir), read_only(&dir));
+    let first = median(|| {
+        let rows = first_rows(&dir, false, Order::default(), 100).unwrap().unwrap();
+        assert_eq!(rows[2].name, "file 2.txt");
+    });
+    let everything = median(|| {
+        assert_eq!(read(&dir, false, Order::default()).entries().len(), 100_000);
+    });
+    println!("100,000 files: first rows {first:?}, everything {everything:?}");
+    assert!(first < Duration::from_millis(200), "first rows took {first:?}");
+    assert!(everything < Duration::from_secs(1), "everything took {everything:?}");
+}
+
+fn median(run: impl Fn()) -> Duration {
     let mut times: Vec<Duration> = (0..7)
         .map(|_| {
             let start = Instant::now();
-            let listing = read(&dir, false, Order::default());
-            assert_eq!(listing.rows(0, 100)[2].name, "file 2.txt");
-            let elapsed = start.elapsed();
-            assert_eq!(listing.entries().len(), 100_000);
-            elapsed
+            run();
+            start.elapsed()
         })
         .collect();
     times.sort();
-    println!("100,000 files: median {:?}, slowest {:?}", times[3], times[6]);
-    assert!(times[3] < Duration::from_millis(200), "median was {:?}", times[3]);
+    times[3]
 }
