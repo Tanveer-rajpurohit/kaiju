@@ -36,7 +36,7 @@ A goal is ticked only when its check passes.
   Opening a folder never runs anything from it. Check: Rust `projects` tests, including a repo with a hostile Git config.
 - [ ] **G13. Keyboard and screen reader.** Everything above works without a mouse, with correct roles and names.
   Check: e2e `keyboard.spec.ts`. Narrator, VoiceOver and Orca need a person; results are recorded in `docs/`.
-- [ ] **G14. Three systems.** Tests pass and installers build on Windows, Linux and macOS.
+- [x] **G14. Three systems.** Tests pass and installers build on Windows, Linux and macOS.
   Check: GitHub Actions is green on all three.
 
 ## Error states
