@@ -221,6 +221,8 @@ fn a_file_in_use_is_reported_and_nothing_is_lost() {
         }
         .unwrap_err();
         assert!(matches!(problem.kind(), ProblemKind::InUse | ProblemKind::NoPermission), "{problem}");
+        // Windows names no file when it refuses to rename a folder, but a copy knows which one it was.
+        assert!(!across_drives || problem.to_string().contains("big.bin"), "{problem}");
         drop(open);
         assert_eq!(contents(&dir.path().join("from")), original);
     }

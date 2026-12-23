@@ -265,8 +265,9 @@ fn copy_then_place(from: &Path, to: &Path, verify: bool, watch: &dyn Watch) -> R
     }
     let part = part_name(to);
     let mut copied = copy::Copied::default();
-    copy::tree(from, &part, verify, watch, &mut copied)
-        .map_err(|error| Problem::Io { path: from.to_path_buf(), error })
+    let result = copy::tree(from, &part, verify, watch, &mut copied);
+    result
+        .map_err(|error| Problem::Io { path: copied.now.clone(), error })
         .and_then(|()| {
             watch.step(Step::Place, to).and_then(|()| rename::no_replace(&part, to)).map_err(at(to))
         })

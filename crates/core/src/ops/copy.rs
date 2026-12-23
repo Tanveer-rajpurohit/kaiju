@@ -16,6 +16,8 @@ pub struct Copied {
     links: Vec<PathBuf>,
     /// Parents before children.
     folders: Vec<PathBuf>,
+    /// The item being copied now, so an error can name it and not only the folder around it.
+    pub now: PathBuf,
 }
 
 /// Changes when a file is written to.
@@ -35,6 +37,7 @@ impl Stamp {
 /// Copies `from` to `to`, which must not exist. Links are copied as links, never followed.
 /// With `verify`, every file is read back and compared.
 pub fn tree(from: &Path, to: &Path, verify: bool, watch: &dyn Watch, done: &mut Copied) -> io::Result<()> {
+    done.now = from.to_path_buf();
     let meta = from.symlink_metadata()?;
     if is_link(&meta) {
         link::copy(from, to)?;
