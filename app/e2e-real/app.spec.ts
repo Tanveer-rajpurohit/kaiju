@@ -8,6 +8,8 @@ const PORT = 9333
 const target = resolve('..', 'target')
 // Everything this test changes is inside this folder, which it makes and removes.
 const trial = join(target, 'real-app-trial')
+// Its own settings, so a test never changes the ones of the person at this computer.
+const profile = join(target, 'real-app-profile')
 let app: ChildProcess
 let browser: Browser
 
@@ -20,7 +22,7 @@ test.beforeEach(async () => {
   writeFileSync(join(trial, 'Café 🎬.txt'), 'second')
   writeFileSync(join(trial, 'Inner', 'one.txt'), 'already here')
   app = spawn(join(target, 'release', 'kaiju.exe'), {
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`, WEBVIEW2_USER_DATA_FOLDER: profile },
   })
   await expect(async () => {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)
@@ -28,7 +30,7 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await browser?.close()
+  await browser?.close().catch(() => {})
   app.kill()
   rmSync(trial, { recursive: true, force: true })
 })
@@ -78,4 +80,19 @@ test('real files: browse, clash, move, bin and undo', async () => {
   await expect(kaiju.item('one 2.txt')).toHaveCount(0)
   expect(readFileSync(join(trial, 'one.txt'), 'utf8')).toBe('first')
   expect(errors).toEqual([])
+})
+
+test('real apps and projects are found, with their own icons', async () => {
+  const page = browser.contexts()[0]!.pages()[0]!
+  const kaiju = new Kaiju(page)
+  await kaiju.place('Apps').click()
+  const icons = page.locator('.apps img.art')
+  await expect.poll(() => icons.count(), { timeout: 20_000 }).toBeGreaterThan(5)
+  await expect.poll(() => icons.first().evaluate((icon: HTMLImageElement) => icon.naturalWidth)).toBeGreaterThan(30)
+  await page.screenshot({ path: join(target, 'shots', 'real-apps.png') })
+  await kaiju.place('Projects').click()
+  await expect(page.locator('.cards li').first()).toBeVisible({ timeout: 20_000 })
+  await page.screenshot({ path: join(target, 'shots', 'real-projects.png') })
+  await kaiju.place('Home').click()
+  await page.screenshot({ path: join(target, 'shots', 'real-home.png') })
 })
