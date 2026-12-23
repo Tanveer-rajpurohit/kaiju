@@ -2,52 +2,62 @@
 
 **Direction:** Finder's calm. Colour belongs to the files, not to the window.
 
-The window follows Finder's layout and habits closely: grey surfaces, blue for what is selected. The red and black
-monster is the app icon only. The first version used the logo's red for selection, and the sidebar looked like a warning.
+The window follows Finder's layout and habits: grey surfaces, blue for what is selected. Red and black belong to the app
+icon and to a theme people can choose. The first version used the logo's red for selection, and the sidebar looked like a warning.
 
 ## Rules
 
 - **Original art only.** The logo is a spiked silhouette drawn for Kaiju. No film art, no Apple icons or SF Symbols.
-- **Type:** the system face (`system-ui`): San Francisco on a Mac, Segoe UI on Windows, the desktop font on Linux.
-  Nothing to ship or license. Sizes 11, 13, 15 and 22px, a tight scale because this is a dense tool.
-- **Spacing:** 4px scale. Rows 24px in list view. Radius 6px for rows, 10px for panels.
-- **Motion:** feedback only, 120 to 200ms. Quick look grows from the selected file. Reduced motion uses a fade.
+- **Type:** the system face: San Francisco on a Mac, Segoe UI on Windows, the desktop font on Linux. Nothing to ship or
+  license. 11, 13, 15 and 22 to 32px for the one number a page is about: a tight scale, because this is a dense tool.
+- **Spacing:** 4px scale. List rows 28px, search results 52px. Radius 8px for rows, 14px for the sheet.
+- **One ground, one sheet.** The sidebar and toolbar sit on the desk. Files sit on a single raised sheet.
+- **Light to run.** The window is drawn without a graphics process, so no blur, no glass and no large shadows.
+- **Motion:** feedback only, 120 to 200ms, transform and opacity. Quick look grows from the selected file.
 - **Signature:** the space view. The biggest folders form a row of dorsal spikes, tallest is largest, with a
   readable ranked list below that carries the same information.
 
-## Colour
+## Themes
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `ground` | `#FFFFFF` | `#1E1E1E` | File area |
-| `sidebar` | `#ECECEE` | `#2A2A2C` | Sidebar |
-| `bar` | `#F6F6F7` | `#323234` | Toolbar and path bar |
-| `ink` | `#1D1D1F` | `#F2F2F4` | Text |
-| `muted` | `#636368` | `#A4A4AA` | Secondary text |
-| `line` | `#DADADD` | `#3E3E41` | Dividers |
-| `chosen` | `#D3D3D7` | `#47474B` | Current place in the sidebar |
-| `accent` | `#0A64D6` | `#0A64D6` | Selected files and main buttons, with white text |
-| `tint` | `#0A6AE0` | `#4DA3FF` | Sidebar icons |
-| `safe`, `choice`, `keep` | green, blue, grey | the same, lighter or darker | Space view, always with the words |
+`app/src/themes.ts` holds every colour, and `themes.test.ts` measures the contrast of each theme: 4.5:1 for text.
 
-Measured: text pairs are 4.6:1 or better and icons 3.4:1 or better.
+| Theme | For |
+|---|---|
+| Match system | Snow by day, Graphite by night. The default |
+| Snow | Finder's light greys and blue |
+| Paper | Warm and low in glare, for long reading |
+| Graphite | Neutral dark, so photos keep their colours |
+| Midnight | Deep blue |
+| Kaiju | The logo's black and red, only for people who choose it |
+
+| Token | Use |
+|---|---|
+| `desk`, `sheet`, `raised` | Sidebar and toolbar, files, menus and dialogs |
+| `ink`, `muted`, `line` | Text, secondary text, dividers |
+| `hover`, `chosen` | Under the pointer, the current place |
+| `accent`, `tint` | Selected files with white text, icons and links |
+
+A highlight colour can replace the theme's own. Green, blue and grey in the space view stay the same, always with words.
 
 ## File icons
 
-Each type is told apart by shape and by colour, and the type is written on the page at icon size. The colours follow
-what people already know: PDF red, documents blue, spreadsheets green, slides orange, code purple, music pink.
-Pictures, video, music and apps are not pages, so they have shapes of their own. Folders are blue.
+- Apps and shortcuts always show the icon their maker gave them. Photos show themselves.
+- A document is a white page with a coloured badge and its type written below. Media and apps are tiles, not pages.
+- At 32px and below only the badge is drawn, because a page would be a blur.
+- Colours follow what people already know: PDF red, Word blue, Excel green, PowerPoint orange, music pink.
+- On Windows, a setting switches documents to the icons of the installed apps.
 
 ## Layout
 
     +-----------+------------------------------------------+
-    | sidebar   | < >  Folder name     views   search      |
-    | Favourites+------------------------------------------+
-    | Projects  | tabs                                     |
-    | Space     +------------------------------------------+
-    | Drives    | files (one or two panes)                 |
-    |           +------------------------------------------+
-    |           | path bar               items, free space |
+    | Home      | < >  Folder name     views   search      |
+    | Favourites| tabs, when there are two or more         |
+    | Explore   |+----------------------------+-----------+|
+    | Drives    || files (one or two panes)   | details   ||
+    |           ||                            |           ||
+    |           |+----------------------------+-----------+|
+    | Settings  || path                 items, free space ||
     +-----------+------------------------------------------+
 
+Below 860px the sidebar shows only its icons and the details close.
 Window buttons follow each system: left on macOS, right on Windows and Linux.
