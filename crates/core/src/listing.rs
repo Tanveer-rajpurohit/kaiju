@@ -120,23 +120,12 @@ pub struct Listing {
 impl Listing {
     /// Reads and sorts a folder. Returns `Interrupted` soon after `cancel` is set.
     pub fn read(folder: &Path, show_hidden: bool, order: Order, cancel: &AtomicBool) -> io::Result<Self> {
-        let mut entries = Vec::new();
-        let mut unreadable = 0;
-        // Each item is described as it is read. On Windows an undescribed item is 600 bytes,
-        // so collecting them first to share between threads measured slower, not faster.
-        for item in fs::read_dir(folder)? {
-            if cancel.load(Relaxed) {
-                return Err(io::ErrorKind::Interrupted.into());
-            }
-            match item.and_then(|item| describe(&item)) {
-                Ok(entry) if entry.hidden && !show_hidden => {}
-                Ok(entry) => entries.push(entry),
-                // Deleted between being listed and being read.
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => unreadable += 1,
-            }
+        let found = gather_all(fs::read_dir(folder)?, show_hidden, cancel);
+        if cancel.load(Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
         }
-        let mut listing = Listing { folder: folder.to_path_buf(), entries, unreadable };
+        let mut listing =
+            Listing { folder: folder.to_path_buf(), entries: found.entries, unreadable: found.unreadable };
         listing.sort(order);
         Ok(listing)
     }
@@ -158,6 +147,69 @@ impl Listing {
     pub fn rows(&self, start: usize, count: usize) -> Vec<Row> {
         self.entries.iter().skip(start).take(count).map(|entry| Row::new(&self.folder, entry)).collect()
     }
+}
+
+#[derive(Default)]
+struct Found {
+    entries: Vec<Entry>,
+    unreadable: usize,
+}
+
+impl Found {
+    fn add(&mut self, entry: io::Result<Entry>, show_hidden: bool) {
+        match entry {
+            Ok(entry) if entry.hidden && !show_hidden => {}
+            Ok(entry) => self.entries.push(entry),
+            // Deleted between being listed and being read.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => self.unreadable += 1,
+        }
+    }
+}
+
+/// Windows hands over the details with each name. Collecting the 600-byte items first to
+/// share between threads measured slower than describing them one by one.
+#[cfg(windows)]
+fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Found {
+    let mut found = Found::default();
+    for item in items.take_while(|_| !cancel.load(Relaxed)) {
+        found.add(item.and_then(|item| describe(&item)), show_hidden);
+    }
+    found
+}
+
+/// Other systems need one more call for each file, and that wait is most of the work, so
+/// several threads share it.
+#[cfg(unix)]
+fn gather_all(items: fs::ReadDir, show_hidden: bool, cancel: &AtomicBool) -> Found {
+    /// Below this, starting threads costs more than it saves.
+    const SMALLEST_PART: usize = 2_000;
+    let mut found = Found::default();
+    let mut readable = Vec::new();
+    for item in items.take_while(|_| !cancel.load(Relaxed)) {
+        match item {
+            Ok(item) => readable.push(item),
+            Err(_) => found.unreadable += 1,
+        }
+    }
+    let gather = |part: &[fs::DirEntry]| {
+        let mut found = Found::default();
+        for item in part.iter().take_while(|_| !cancel.load(Relaxed)) {
+            found.add(describe(item), show_hidden);
+        }
+        found
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let size = readable.len().div_ceil(threads).max(SMALLEST_PART);
+    std::thread::scope(|scope| {
+        let running: Vec<_> = readable.chunks(size).map(|part| scope.spawn(|| gather(part))).collect();
+        for part in running {
+            let part = part.join().expect("a listing thread panicked");
+            found.entries.extend(part.entries);
+            found.unreadable += part.unreadable;
+        }
+    });
+    found
 }
 
 fn describe(item: &fs::DirEntry) -> io::Result<Entry> {

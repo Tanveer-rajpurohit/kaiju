@@ -68,6 +68,16 @@ fn a_cancelled_read_stops() {
 }
 
 #[test]
+fn a_folder_big_enough_for_threads_is_complete_and_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    for n in (0..5_000).rev() {
+        fs::File::create(dir.path().join(format!("f{n}"))).unwrap();
+    }
+    let expected: Vec<String> = (0..5_000).map(|n| format!("f{n}")).collect();
+    assert_eq!(names(&read(dir.path(), false, Order::default())), expected);
+}
+
+#[test]
 fn a_missing_folder_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("gone");
