@@ -284,7 +284,7 @@ fn part_name(to: &Path) -> PathBuf {
 
 /// A path for Windows calls: full, NUL-terminated, and marked so it may pass 260 characters.
 #[cfg(windows)]
-fn wide(path: &Path) -> io::Result<Vec<u16>> {
+pub(crate) fn wide(path: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     let full = std::path::absolute(path)?;
     let text: Vec<u16> = full.as_os_str().encode_wide().collect();
