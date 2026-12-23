@@ -1,0 +1,117 @@
+# Builds, tries and publishes the version named in tauri.conf.json.
+# Start it from the Actions page, or with `gh workflow run release`.
+name: release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -r .version app/src-tauri/tauri.conf.json)"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2>&1; then
+            echo "::error::$tag is already released. Raise the version in tauri.conf.json first."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, args: '--bundles nsis' }
+          # An older Ubuntu, so the app also starts on systems that are a few years old.
+          - { os: ubuntu-22.04, args: '--bundles deb,rpm,appimage' }
+          # One app for both Intel and Apple chips.
+          - { os: macos-latest, args: '--bundles dmg --target universal-apple-darwin', targets: 'aarch64-apple-darwin x86_64-apple-darwin' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils xvfb
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - if: matrix.targets
+        run: rustup target add ${{ matrix.targets }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+      - run: pnpm tauri build ${{ matrix.args }}
+        working-directory: app
+      - name: Collect the installers
+        run: |
+          mkdir out
+          find target -path '*/release/bundle/*' -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} out/ \;
+          ls -l out
+      - name: Install it, start it and see that it stays open
+        run: |
+          case "$RUNNER_OS" in
+            Windows)
+              MSYS_NO_PATHCONV=1 ./out/*-setup.exe /S
+              app="$(cygpath "$LOCALAPPDATA")/Kaiju/kaiju.exe" ;;
+            Linux)
+              sudo apt-get install -y ./out/*.deb
+              app=kaiju ;;
+            macOS)
+              hdiutil attach out/*.dmg -mountpoint /tmp/kaiju -nobrowse -quiet
+              cp -R /tmp/kaiju/Kaiju.app /tmp/Kaiju.app
+              codesign --verify --deep --strict /tmp/Kaiju.app
+              lipo -archs /tmp/Kaiju.app/Contents/MacOS/kaiju
+              app=/tmp/Kaiju.app/Contents/MacOS/kaiju ;;
+          esac
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$app" & else "$app" & fi
+          started=$!
+          sleep 12
+          kill -0 "$started" || { echo "::error::Kaiju closed by itself"; exit 1; }
+          kill "$started" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
+
+  # Runs only when all three systems worked, so a release is never missing one.
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          (cd out && sha256sum * | tee /tmp/SHA256SUMS.txt)
+          mv /tmp/SHA256SUMS.txt out/
+          gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "Kaiju ${TAG#v}" --notes-file "docs/releases/$TAG.md"

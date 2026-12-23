@@ -22,7 +22,12 @@ and shows what is eating your disk.
 
 **Status:** version 0.1. [SPEC.md](SPEC.md) shows each goal and how it is checked.
 
-## Try it
+## Download
+
+Get it for Windows, macOS or Linux from the [latest release](https://github.com/Tanveer-rajpurohit/kaiju/releases/latest).
+The app is not signed yet, so your system will warn you the first time. The release page says what to do.
+
+## Build it yourself
 
 You need Rust, Node 22 and pnpm.
 
